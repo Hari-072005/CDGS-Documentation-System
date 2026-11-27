@@ -75,7 +75,21 @@ export function createApp(): Application {
       logger,
       autoLogging: {
         ignore: (req) =>
-          config.isProduction && req.url === '/api/v1/health',
+          config.isProduction && (req.url === '/api/v1/health' || Boolean(req.url?.startsWith('/api/v1/notifications'))),
+      },
+      serializers: {
+        req(req: any) {
+          return {
+            id: req.id,
+            method: req.method,
+            url: req.url,
+          }
+        },
+        res(res: any) {
+          return {
+            statusCode: res.statusCode,
+          }
+        },
       },
     }),
   )
