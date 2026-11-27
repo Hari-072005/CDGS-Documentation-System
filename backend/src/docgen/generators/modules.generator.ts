@@ -8,7 +8,10 @@ import { generateAIModuleData } from '../ai/module.ai'
  * Removes hardcoded generic boilerplate descriptions; uses OpenAI semantic explanations
  * or evidence-based fallbacks.
  */
-export async function generateModulesDoc(ucm: UniversalCodeModel): Promise<GeneratedDocument> {
+export async function generateModulesDoc(
+  ucm: UniversalCodeModel,
+  classDiagramMarkdown?: string,
+): Promise<GeneratedDocument> {
   let totalTokensUsed = 0
   let primaryModelUsed = 'deterministic-ast-engine'
 
@@ -20,6 +23,17 @@ export async function generateModulesDoc(ucm: UniversalCodeModel): Promise<Gener
     '---',
     '',
   ]
+
+  if (classDiagramMarkdown) {
+    lines.push(
+      '## Class & Service Architecture',
+      '',
+      classDiagramMarkdown,
+      '',
+      '---',
+      '',
+    )
+  }
 
   // Group entities by file path
   const fileMap = new Map<string, UCMEntity[]>()

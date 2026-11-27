@@ -1,0 +1,732 @@
+SOFTWARE REQUIREMENTS SPECIFICATIONAND SYSTEM DESIGN DOCUMENT
+CONTINUOUS DOCUMENTATION GENERATION SYSTEM (CDGS)
+Capstone Project — Review–2System Design & Partial ImplementationAcademic Year 2026KL University
+Document Item
+Value
+Document Type
+SRS + System Design
+Project
+Continuous Documentation Generation System (CDGS)
+Review
+Capstone Project Review–2
+Version
+1.0
+Prepared For
+Project Review
+Team Members
+To be filled by project team
+Document Control
+Version
+Date
+Description
+Author
+1.0
+21-Sep-2026
+Initial Review–2 SRS and System Design document
+Project Team
+Table of Contents
+Use Word's automatic Table of Contents after opening this document: References → Table of Contents → Automatic Table.
+1. Introduction
+2. Overall Description
+3. System Requirements
+4. Software Requirements Specification
+5. Hardware and Deployment Requirements
+6. System Design and Architecture
+7. UML and Data Flow Models
+8. Database Design / ER Model
+9. Core Algorithm and Model Implementation
+10. Interface Requirements
+11. Security, Performance and Quality Requirements
+12. Partial Implementation / Prototype Scope
+13. Testing and Verification
+14. Modern Tools and Teamwork
+15. Risks, Limitations and Future Enhancements
+16. Traceability to Review–2 Rubric
+17. Conclusion
+1. Introduction
+1.1 Purpose
+This Software Requirements Specification (SRS) defines the functional, non-functional, architectural, interface, data, security, hardware and deployment requirements for the Continuous Documentation Generation System (CDGS). The document is intended to support Capstone Project Review–2, where the project is evaluated for system requirements, system design, algorithm/model implementation, partial prototype and use of modern tools.
+1.2 Project Scope
+CDGS is a web-based software system that connects to GitHub repositories, detects repository changes, analyzes source code using parsers and abstract syntax tree (AST) information, builds structured code context and generates technical documentation using an AI-assisted documentation engine. Generated documentation is organized into versioned artifacts and associated with the repository commit that produced it.
+1.3 Problem Statement
+Software projects change continuously, but their documentation is frequently maintained manually. As code structure, APIs, modules and dependencies evolve, documentation can become incomplete or inconsistent with the implementation. CDGS addresses this synchronization problem by creating an automated pipeline from repository changes to code analysis and documentation generation.
+1.4 Objectives
+Integrate user accounts with GitHub authentication.
+Allow users to connect and inspect GitHub repositories.
+Detect relevant repository changes and create idempotent pipeline runs.
+Analyze source code using language-aware parsing and AST extraction.
+Build structured representations such as symbol indexes and dependency graphs.
+Use an AI documentation service to synthesize technical documentation from structured context.
+Validate generated documentation and store versioned documentation artifacts.
+Provide a web dashboard for repository and pipeline monitoring.
+1.5 Intended Users
+User
+Responsibilities / Needs
+Developer
+Connect repositories, inspect code, trigger/monitor documentation generation, view generated documents.
+Project Team
+Develop, test, integrate and maintain the CDGS modules.
+System Administrator
+Manage deployment configuration, infrastructure, logs and operational settings.
+2. Overall Description
+2.1 Product Perspective
+CDGS follows a layered web architecture. A React frontend communicates with an Express/TypeScript backend through REST APIs. The backend integrates with GitHub for OAuth, repository metadata, commits, file contents and webhook events. Supabase PostgreSQL provides persistent storage. Redis and BullMQ provide asynchronous queue processing. The code intelligence and documentation generation layer combines deterministic source-code analysis with AI-assisted synthesis.
+2.2 High-Level Workflow
+User authenticates using GitHub OAuth.
+User connects a GitHub repository.
+CDGS retrieves repository metadata, commits and file information.
+A repository change or manual action creates a pipeline run.
+The pipeline obtains the relevant code and determines changed files.
+Changed files are parsed and represented using AST/symbol information.
+Dependency and change-impact information is constructed.
+Structured context is passed to documentation generators and the AI service.
+Generated documentation is quality-checked and persisted as a documentation version.
+The frontend displays repository, pipeline and documentation information.
+2.3 Assumptions
+The user has a valid GitHub account and grants only the repository access required by the application.
+The deployment environment can reach GitHub, Supabase and the configured AI service.
+Repository source code is available through the authorized GitHub API.
+The AI service may be unavailable temporarily; the pipeline should record failures and support retry/recovery behavior.
+2.4 Constraints
+AI-generated text depends on the quality and completeness of source-code context.
+Very large repositories may require chunking, filtering and asynchronous processing.
+GitHub API rate limits can affect repository synchronization.
+External services such as GitHub, Supabase and the AI provider introduce network dependency.
+3. System Requirements
+3.1 Functional Requirements
+ID
+Requirement
+Description
+FR-01
+User Authentication
+The system shall support GitHub OAuth login and authenticated sessions.
+FR-02
+User Profile
+The system shall retrieve and display the authenticated GitHub user information.
+FR-03
+Repository Connection
+The system shall allow an authenticated user to connect GitHub repositories.
+FR-04
+Repository Listing
+The system shall list repositories connected to the user.
+FR-05
+Repository Details
+The system shall display repository metadata, commit history and file tree information.
+FR-06
+File Reading
+The system shall retrieve source-file content from GitHub for authorized repositories.
+FR-07
+Change Detection
+The system shall identify relevant changes between repository states/commits.
+FR-08
+Pipeline Creation
+The system shall create an idempotent pipeline run for a repository commit and branch.
+FR-09
+Pipeline Monitoring
+The system shall expose pipeline status, current stage, timing and error information.
+FR-10
+Code Analysis
+The system shall parse supported source languages and extract code structure.
+FR-11
+Dependency Analysis
+The system shall construct dependency/symbol information for analyzed code.
+FR-12
+Documentation Generation
+The system shall generate structured technical documentation from analyzed code context.
+FR-13
+AI Assistance
+The system shall use the configured AI service for documentation synthesis where enabled.
+FR-14
+Quality Validation
+The system shall validate generated documentation before publication/storage.
+FR-15
+Versioning
+The system shall store documentation versions against repository commits.
+FR-16
+Auditability
+The system shall retain relevant audit and pipeline logs for traceability.
+3.2 Non-Functional Requirements
+ID
+Category
+Requirement
+NFR-01
+Performance
+Interactive dashboard/API operations should respond promptly; heavy documentation work shall run asynchronously.
+NFR-02
+Scalability
+The queue/worker architecture shall permit additional workers for increased repository workload.
+NFR-03
+Security
+Authentication tokens/secrets shall not be exposed in client-visible responses or logs.
+NFR-04
+Reliability
+Pipeline states, retries and failures shall be recorded persistently.
+NFR-05
+Maintainability
+The system shall use modular services for authentication, GitHub integration, analysis, pipeline and documentation.
+NFR-06
+Usability
+Users shall be able to connect repositories and monitor generation through a web dashboard.
+NFR-07
+Portability
+The system shall support containerized deployment using Docker/Compose.
+NFR-08
+Observability
+Backend activity shall be logged and pipeline stages shall be traceable.
+3.3 Requirement Priorities
+Priority
+Meaning
+High
+Required for Review–2 core prototype and end-to-end project flow.
+Medium
+Important supporting capability that improves usability/reliability.
+Low / Future
+Planned extension that is not required for the current partial prototype.
+4. Software Requirements Specification
+4.1 Software Stack
+Layer
+Technology / Component
+Purpose
+Frontend
+React 18, TypeScript, Vite
+Web UI and route-level pages
+UI
+Tailwind CSS
+Responsive styling
+State
+Zustand
+Client-side authentication/application state
+Backend
+Node.js, Express, TypeScript
+REST API and business services
+Validation
+Zod
+Request/configuration validation
+Database
+Supabase PostgreSQL
+Persistent relational data
+Git Integration
+GitHub REST API / OAuth
+Authentication and repository access
+Parsing
+Tree-sitter + language grammars
+AST/code parsing
+Queue
+Redis + BullMQ
+Asynchronous pipeline jobs
+AI
+OpenAI SDK / configured AI service
+Documentation synthesis
+API Docs
+Swagger / OpenAPI
+API documentation and interactive testing
+Testing
+Vitest + Supertest
+Automated backend testing
+Containerization
+Docker / Docker Compose
+Local and deployable services
+4.2 Backend Modules
+auth — GitHub OAuth, JWT/cookie authentication.
+github — centralized GitHub REST API integration.
+repositories — repository connection and repository APIs.
+pipeline — pipeline creation, stage transitions, idempotency and run logging.
+queue/worker — asynchronous job processing.
+webhook — repository webhook handling and verification.
+codeAnalyzer — AST extraction, grammar registry and Git diff analysis.
+docgen — parsing, dependency graph, impact analysis, generators, AI service and quality validation.
+swagger — OpenAPI/Swagger documentation.
+middleware — authentication, validation and error handling.
+4.3 Frontend Modules
+LandingPage and LoginPage.
+DashboardPage for connected repositories and pipeline information.
+RepositoriesPage and RepositoryDetailPage.
+RepositoryCard, RepositoryTable and ImportRepositoryModal.
+PipelineRunsTable for pipeline monitoring.
+FileViewerModal for source-file inspection.
+ProtectedRoute and authentication state management.
+5. Hardware and Deployment Requirements
+5.1 Hardware Requirements
+Component
+Minimum
+Recommended
+Processor
+Dual/quad core 64-bit CPU
+Intel Core i5 / AMD Ryzen 5 or better
+RAM
+8 GB
+16 GB or more
+Storage
+20 GB free
+50 GB+ free SSD
+Network
+Stable broadband
+High-speed broadband
+Display
+1366×768
+1920×1080
+Development OS
+Windows / Linux / macOS
+Windows 11 or modern Linux
+5.2 Server / Cloud Requirements
+Resource
+Requirement
+CPU
+2 or more vCPU
+RAM
+4 GB minimum; 8 GB recommended for concurrent processing
+Storage
+Persistent SSD storage for application/logs if required
+Database
+Supabase PostgreSQL project
+Cache/Queue
+Redis 7+
+Network
+Outbound HTTPS access to GitHub, Supabase and AI service
+5.3 Hardware Interfacing
+CDGS is a software-only developer tool and does not require physical sensor, actuator, Arduino, Raspberry Pi or other embedded hardware. Therefore, the hardware-interfacing portion of the Review–2 rubric is addressed through the working software prototype, deployment infrastructure and system integration points. If the university requires a hardware-specific artifact, the team should explicitly mark it as 'Not Applicable — software-only system' rather than inventing a circuit.
+5.4 Local Deployment
+The project README specifies Node.js 20+, Docker with Docker Compose v2 and a Supabase project. Docker Compose can be used to run the frontend, backend and supporting services, while Redis can be run as a container. The backend exposes health and Swagger endpoints under the /api/v1 path.
+6. System Design and Architecture
+6.1 Architecture Overview
+The proposed design is a layered, service-oriented web architecture. The frontend handles user interaction, the backend exposes secured REST APIs, GitHub provides repository and webhook integration, Supabase provides persistent storage, Redis/BullMQ handles asynchronous work, and the code intelligence/documentation engine performs analysis and generation.
+6.2 Architectural Layers
+Layer
+Main Components
+Responsibility
+Presentation
+React, Vite, Tailwind, pages/components
+User interaction, dashboard and visualization.
+API / Application
+Express, controllers, routers, services
+Authentication, repository operations, pipeline control.
+Integration
+GitHub client, webhook handler
+External repository and event integration.
+Processing
+Redis, BullMQ, worker, pipeline
+Asynchronous execution and stage tracking.
+Code Intelligence
+Tree-sitter, AST extractor, parsers, symbol index
+Structural source-code analysis.
+Documentation
+Generators, AI service, quality service
+Document synthesis, validation and artifact creation.
+Persistence
+Supabase/PostgreSQL
+Users, repositories, runs, documents and audit information.
+6.3 Pipeline Architecture
+The pipeline is designed around explicit stages such as webhook intake, repository/clone processing, diff analysis, documentation generation, AI synthesis and publication. Pipeline runs are persisted with status, current stage, retry count, commit identifiers and stage logs. A uniqueness constraint on repository + commit + branch supports idempotent processing.
+7. UML and Data Flow Models
+7.1 UML Use Case Diagram
+7.2 Use Case Descriptions
+Use Case
+Primary Actor
+Summary
+Authenticate with GitHub
+Developer
+Authenticate and establish an application session.
+Connect Repository
+Developer
+Select/connect a GitHub repository for CDGS processing.
+Browse Repository
+Developer
+View repository metadata, commits, tree and source files.
+Trigger Pipeline
+Developer
+Start documentation processing for a repository state.
+Monitor Pipeline
+Developer
+View status, stage, duration, retries and errors.
+Receive Webhook
+GitHub
+Notify CDGS when configured repository events occur.
+Analyze Changes
+System
+Identify changed files and affected code elements.
+Generate Documentation
+System / AI Service
+Create structured technical documentation.
+Validate & Version
+System
+Validate output and persist versioned documents.
+Manage System
+System Admin
+Maintain deployment, users, repositories and operational settings.
+7.3 DFD Level 0
+7.4 DFD Level 1
+7.5 UML Component / Module Diagram
+8. Database Design / ER Model
+8.1 ER Diagram
+8.2 Main Entities
+Entity
+Purpose
+Important Relationships
+users
+GitHub-authenticated application users
+One user can own many repositories, API keys and settings.
+api_keys
+Programmatic access keys
+Belongs to a user.
+settings
+User-specific configuration
+Belongs to a user.
+repositories
+Connected GitHub repositories
+Belongs to a user; referenced by webhooks and pipeline/documentation records.
+webhooks
+GitHub event registrations
+Belongs to a repository.
+pipeline_runs
+Execution of documentation/change pipeline
+Belongs to a repository and optionally a triggering user.
+pipeline_stage_logs
+Stage-level execution history
+Belongs to a pipeline run.
+documentation_versions
+Versioned generated documentation snapshots
+Belongs to a repository and pipeline run.
+documents
+Individual generated artifacts
+Belongs to a documentation version and repository.
+audit_logs
+Immutable action history
+Optionally references a user.
+8.3 Database Design Principles
+UUID primary keys are used for core application entities.
+Foreign keys preserve relationships and support cascading cleanup where appropriate.
+Unique constraints prevent duplicate repository and documentation-version records.
+Indexes support common lookups such as repository ownership, pipeline status and document version.
+JSONB is used for flexible structured fields such as settings and changesets.
+Timestamps support traceability and operational monitoring.
+9. Core Algorithm and Model Implementation
+9.1 Change-to-Documentation Algorithm
+The core algorithm is a hybrid deterministic + AI workflow. Deterministic processing extracts facts from the source code and Git history; AI processing synthesizes those facts into human-readable documentation.
+Receive a repository event or manual pipeline request.
+Create or retrieve the pipeline run using repository, commit and branch identity.
+Fetch the relevant repository state and commit information.
+Compute the set of changed files and change metadata.
+Classify files and select supported source files.
+Parse source code with the appropriate Tree-sitter grammar.
+Extract AST-level symbols, functions, classes, imports and other structural information.
+Build a symbol index and dependency graph.
+Perform change-impact analysis to identify affected components.
+Construct a structured documentation context.
+Invoke the configured AI documentation service and/or deterministic generators.
+Run quality validation and deduplication checks.
+Create a documentation version and persist individual document artifacts.
+Update the pipeline and stage logs with final status.
+9.2 Pseudocode
+FUNCTION generateDocumentation(repository, commit):    run = createOrGetPipelineRun(repository, commit)    changedFiles = detectChanges(repository, commit)    sourceFiles = classifySupportedFiles(changedFiles)    codeModel = emptyModel()    FOR each file IN sourceFiles:        language = detectLanguage(file)        ast = parseWithTreeSitter(file, language)        symbols = extractSymbols(ast)        codeModel.add(symbols)    dependencies = buildDependencyGraph(codeModel)    impact = analyzeChangeImpact(changedFiles, codeModel, dependencies)    context = buildDocumentationContext(        repository, commit, codeModel, dependencies, impact    )    documents = generateWithDeterministicGenerators(context)    aiDocuments = generateWithAI(context)    allDocuments = mergeAndDeduplicate(documents, aiDocuments)    validated = qualityValidate(allDocuments)    version = persistDocumentationVersion(repository, commit, validated)    markRunSuccess(run)    RETURN version
+9.3 AI Model Role
+The AI layer is used primarily for natural-language synthesis and documentation explanation. The architecture separates code facts from generated prose: parsers, symbol indexing, dependency analysis and change detection provide structured evidence; the AI service transforms that evidence into readable technical documentation. This reduces the need to ask the model to infer the entire repository structure from unprocessed source text.
+9.4 Supported Analysis Technologies
+Tree-sitter core parser.
+Tree-sitter Java grammar.
+Tree-sitter JavaScript grammar.
+Tree-sitter Python grammar.
+Tree-sitter TypeScript grammar.
+Git diff/change analysis.
+Symbol indexing and dependency graph construction.
+Change-impact analysis.
+Documentation generators for architecture, API, modules, database, deployment, testing and related artifacts.
+10. Interface Requirements
+10.1 User Interface
+Screen
+Purpose
+Landing Page
+Introduces CDGS and entry point to authentication.
+Login Page
+Starts GitHub OAuth authentication.
+Dashboard
+Summarizes connected repositories and pipeline activity.
+Repositories
+Lists repositories connected to the user.
+Repository Detail
+Displays repository metadata, commits, file tree and files.
+Pipeline Runs
+Displays execution status, stages, timing and errors.
+Profile
+Displays authenticated user information.
+10.2 REST API
+Method
+Endpoint
+Purpose
+GET
+/api/v1/health
+Service health check
+GET
+/api/v1/docs
+Swagger UI
+GET
+/api/v1/auth/github
+Start GitHub OAuth
+GET
+/api/v1/auth/me
+Current authenticated user
+GET
+/api/v1/repositories
+Connected repositories
+GET
+/api/v1/repositories/:id
+Repository details, commits and tree
+GET
+/api/v1/repositories/:id/file
+Read repository file
+GET
+/api/v1/pipeline-runs
+List pipeline runs
+GET
+/api/v1/pipeline-runs/:id
+Pipeline run details and stage logs
+10.3 External Interfaces
+GitHub OAuth and REST APIs.
+GitHub repository webhooks.
+Supabase PostgreSQL API.
+Redis/BullMQ queue infrastructure.
+Configured AI service API.
+11. Security, Performance and Quality Requirements
+11.1 Security
+GitHub OAuth is used for identity and repository access.
+Authentication is handled through secured server-side session/JWT/cookie mechanisms implemented by the backend.
+API-key records store hashes rather than raw keys.
+Webhook secrets are stored as hashes and verified before processing.
+Helmet and rate limiting are included in the backend stack.
+Input validation is performed using Zod-based schemas.
+Sensitive environment variables must remain server-side and must never be committed to source control.
+11.2 Reliability and Error Handling
+Pipeline runs persist explicit states such as queued, running, success, failed and retrying.
+Stage logs preserve timing and error details.
+Idempotency prevents duplicate processing for the same repository commit and branch.
+Retry counts are tracked for recoverable failures.
+The frontend can inspect pipeline state through API endpoints.
+11.3 Performance Strategy
+Long-running documentation work is moved to asynchronous workers.
+Redis/BullMQ separates user-facing API requests from background processing.
+Repository changes can be analyzed incrementally instead of regenerating every artifact blindly.
+Database indexes support common repository, pipeline and documentation queries.
+11.4 Quality Validation
+Generated documents pass through a quality-validation service.
+Duplicate or redundant content can be removed before persistence.
+Document versions are tied to commit SHA for traceability.
+Generated artifacts store content hashes and model/token metadata where available.
+12. Partial Implementation / Prototype Scope
+12.1 Implemented Modules Identified in the Current Repository
+Area
+Current Implementation Evidence
+Frontend foundation
+React/Vite/Tailwind application with landing, login, dashboard, repository and profile pages.
+Backend foundation
+Express + TypeScript API with configuration, middleware, logging and routing.
+GitHub integration
+GitHub authentication and centralized REST service modules.
+Repository management
+Repository list/detail/file APIs and repository UI.
+Pipeline
+Pipeline controller/router/service and stage/status handling.
+Queue/Worker
+BullMQ/Redis configuration and worker processor.
+Code analysis
+Tree-sitter grammars, AST extractor and Git diff analyzer.
+Documentation engine
+Parser, generators, AI service, dependency graph, impact analysis and quality service.
+Persistence
+Supabase client and relational schema/migrations.
+API documentation
+Swagger/OpenAPI configuration.
+12.2 Review–2 Partial Prototype Demonstration
+Open the CDGS frontend.
+Authenticate using the GitHub login flow.
+Open the dashboard.
+Connect/select a repository.
+Open repository details and inspect commits/files.
+Trigger or observe a pipeline run.
+Show pipeline stage/status information.
+Show code-analysis/documentation-generation implementation in the backend.
+Show the generated/versioned documentation path if the current integration is enabled.
+Show GitHub repository commit history as evidence of team development.
+12.3 Hardware Interfacing Rubric Handling
+Because CDGS is a developer productivity platform and not an embedded/IoT project, no physical circuit is required. The appropriate Review–2 artifact is a system/block architecture diagram plus the working software prototype. The team should state this clearly during the review.
+13. Testing and Verification
+13.1 Testing Strategy
+Test Level
+Purpose
+Unit Testing
+Validate individual services/functions such as parsing, validation and pipeline logic.
+Integration Testing
+Validate API, database, GitHub and queue interactions.
+API Testing
+Verify REST endpoints, authentication and error responses.
+UI Testing
+Verify login, repository browsing, dashboard and pipeline views.
+Pipeline Testing
+Verify stage transitions, idempotency, retry and failure handling.
+AI/Doc Quality Testing
+Check structure, completeness, consistency and traceability of generated documents.
+13.2 Individual Module Test Results — Review–2 Template
+Module
+Test Case
+Expected Result
+Actual Result
+Status
+Authentication
+GitHub OAuth login
+User authenticated and redirected
+To be filled from latest run
+PASS/FAIL
+Repository
+Connect repository
+Repository appears in dashboard
+To be filled
+PASS/FAIL
+File Reader
+Open source file
+Correct file content returned
+To be filled
+PASS/FAIL
+Pipeline
+Create run for commit
+Single run created
+To be filled
+PASS/FAIL
+Idempotency
+Repeat same webhook/commit
+Duplicate run avoided
+To be filled
+PASS/FAIL
+Code Analyzer
+Parse supported source file
+AST/symbol information extracted
+To be filled
+PASS/FAIL
+Documentation
+Generate artifact
+Documentation artifact created
+To be filled
+PASS/FAIL
+Database
+Persist version
+Version/document records stored
+To be filled
+PASS/FAIL
+Before submission, replace the template statuses with screenshots/logs or actual test results from your latest working build. Do not claim a test as passed unless you can demonstrate or reproduce it.
+14. Modern Tools and Teamwork
+14.1 Modern Tools
+Tool
+Usage
+Git / GitHub
+Version control, repository hosting, collaboration and commit history.
+React + Vite
+Frontend development and fast local development.
+TypeScript
+Type-safe frontend/backend development.
+Express
+REST API and backend service layer.
+Supabase PostgreSQL
+Relational persistence.
+Redis + BullMQ
+Asynchronous background jobs.
+Tree-sitter
+Language-aware source-code parsing.
+OpenAI SDK
+AI-assisted documentation generation.
+Docker Compose
+Repeatable local multi-service environment.
+Swagger/OpenAPI
+API documentation and manual endpoint testing.
+Vitest / Supertest
+Automated backend testing.
+VS Code
+Development environment.
+14.2 Team Task Distribution Matrix — Fill Before Review
+Team Member
+Module
+Tasks
+Evidence / Commit IDs
+Status
+Member 1
+Frontend
+Dashboard, repository pages, UI integration
+Add commit IDs
+Done/In progress
+Member 2
+Backend/API
+Routes, controllers, authentication
+Add commit IDs
+Done/In progress
+Member 3
+Code Analysis
+AST, parsers, change detection
+Add commit IDs
+Done/In progress
+Member 4
+AI / Documentation
+Generators, AI integration, quality validation
+Add commit IDs
+Done/In progress
+Member 5
+Database / DevOps
+Supabase schema, Redis, Docker, testing
+Add commit IDs
+Done/In progress
+Replace the example roles with the team's actual contribution. Each member should be prepared to explain their own module, code flow, testing and Git commits.
+14.3 GitHub Evidence
+Repository URL: https://github.com/SaiEswar002/CDGS_finalyear
+Show branch history and meaningful commits during the review.
+Show pull requests/merges if used by the team.
+Show the latest commit that corresponds to the demonstrated prototype.
+15. Risks, Limitations and Future Enhancements
+15.1 Current Limitations
+AI output quality depends on the quality of extracted code context and the selected model.
+Very large repositories can increase processing time and token usage.
+External API availability and rate limits can affect the pipeline.
+The current repository documentation identifies the AI generation/public portal phase as an area of continuing integration; therefore, the team should distinguish implemented prototype paths from planned features during the review.
+15.2 Future Enhancements
+Expand language support and framework-specific analyzers.
+Add richer change-impact visualization.
+Add public/shareable documentation portals.
+Introduce scheduled documentation generation.
+Improve semantic search over repository documentation.
+Add stronger automated documentation quality metrics.
+Add CI/CD integration and pull-request documentation previews.
+Improve scaling through multiple workers and workload-aware queues.
+16. Traceability to Review–2 Evaluation Rubric
+Rubric — 10 Marks
+Evidence in This Document / Prototype
+System Requirements, SRS & Hardware Requirements
+Sections 1–5: objectives, functional/non-functional requirements, software stack, hardware and deployment requirements.
+System Design & Architecture
+Section 6: layered architecture, pipeline architecture and component design.
+Algorithm & Model Implementation
+Section 9: change-to-documentation algorithm, pseudocode, AST/code analysis, dependency graph and AI generation.
+Hardware Interfacing & Partial Prototype
+Section 12: working software prototype scope and explicit software-only hardware statement.
+Use of Modern Tools & Teamwork
+Section 14: modern technology stack, GitHub workflow and task-distribution matrix.
+16.1 Required Review–2 Submission Checklist
+Review–2 PPT
+Project Diary
+Complete SRS and hardware requirements document
+System architecture diagram
+UML use case diagram
+ER diagram
+DFD Level 0 and Level 1
+Component/module diagram
+Sequence diagram
+Core algorithm / AI model implementation
+Working partial prototype / live demonstration
+GitHub repository link and commit history
+Individual module test results
+Updated team task-distribution matrix
+Progress based on Review–1 suggestions
+17. Conclusion
+CDGS is designed as an automated documentation platform that connects software repositories, code intelligence and AI-assisted documentation generation. The system architecture separates interactive web operations from asynchronous analysis and generation work, while the database model preserves repository, pipeline and documentation history. The Review–2 prototype should demonstrate the implemented authentication, repository integration, pipeline, code-analysis and documentation-generation components that are currently available in the project.
+For the review, the team should clearly distinguish three categories: (1) functionality already demonstrated, (2) functionality implemented in code but still under integration/testing, and (3) planned future enhancements. This makes the technical status transparent and aligns the SRS with the actual repository.
+Appendix A — Architecture and UML Diagrams
+System Architecture
+UML Use Case Diagram
+DFD Level 0
+DFD Level 1
+ER Diagram
+UML Sequence Diagram
+UML Component Diagram

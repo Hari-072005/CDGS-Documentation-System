@@ -11,6 +11,7 @@ export async function generateOverviewDoc(
   ucm: UniversalCodeModel,
   changeset: ChangeSet,
   summaryText: string,
+  archDiagramMarkdown?: string,
 ): Promise<GeneratedDocument> {
   const meta = ucm.metadata
   const aiRes = await generateAIOverviewData(ucm)
@@ -85,6 +86,7 @@ export async function generateOverviewDoc(
     '',
     aiData?.architectureSummary || `The project utilizes a ${meta.projectType} architectural structure connecting input handlers to underlying domain services and data persistence layers.`,
     '',
+    ...(archDiagramMarkdown ? [archDiagramMarkdown, ''] : []),
     '## 7. Security & Authentication',
     '',
     aiData?.securitySummary || (meta.hasAuth ? 'Authentication and authorization security guards detected within routing middleware.' : 'Security configuration is managed via environment parameters and framework defaults.'),

@@ -1,6 +1,8 @@
 import type { ChangeSet } from '../pipeline/pipeline.types'
 import { generateAIChangeSummary, type StructuredChangeSummary } from './ai/change.ai'
 import { isAIConfigured } from './ai/client'
+import type { AffectedStructuresResult } from '../codeAnalyzer/types'
+import type { DependencyGraph } from './ucm.types'
 
 export * from './ai/client'
 export * from './ai/overview.ai'
@@ -24,6 +26,8 @@ export interface AISummaryResult {
 export async function synthesizeAISummary(
   repoName: string,
   changeset: ChangeSet,
+  affectedStructures?: AffectedStructuresResult,
+  _dependencyGraph?: DependencyGraph,
 ): Promise<AISummaryResult> {
   if (isAIConfigured()) {
     const aiRes = await generateAIChangeSummary(repoName, changeset)
@@ -69,12 +73,17 @@ export async function synthesizeAISummary(
     }
   }
 
-  // Fallback: Deterministic AST-based Release Notes Template
+  // Fallback: Deterministic AST-based Release Notes Template with Token-Optimized Context Selection
+  const changedSymbolsList = (affectedStructures?.affectedStructures || [])
+    .map((s) => `  - \`${s.name}\` (${s.structureType} in \`${s.file}\`: L${s.startLine}–L${s.endLine})`)
+    .slice(0, 10)
+
   const fallbackText = `## Automated Release Notes: \`${changeset.afterSha.slice(0, 7)}\`
 - **Repository**: \`${repoName}\`
 - **Summary**: ${changeset.summary.added} added, ${changeset.summary.modified} modified, ${changeset.summary.deleted} deleted file(s).
 - **Key Changed Files**:
 ${changeset.files.slice(0, 5).map((f) => `  - \`${f.path}\` (${f.status})`).join('\n')}
+${changedSymbolsList.length > 0 ? `\n- **Targeted Changed Code Symbols**:\n${changedSymbolsList.join('\n')}` : ''}
 `
 
   return {

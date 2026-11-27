@@ -47,6 +47,16 @@ export default function FileViewerModal({ repoId, filePath, onClose }: FileViewe
       .finally(() => setLoading(false))
   }, [repoId, filePath, onClose])
 
+  // Escape key support
+  useEffect(() => {
+    if (!filePath) return
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [filePath, onClose])
+
   if (!filePath) return null
 
   const lines = data?.file.content ? data.file.content.split('\n') : []
@@ -64,44 +74,50 @@ export default function FileViewerModal({ repoId, filePath, onClose }: FileViewe
       role="dialog"
       aria-modal="true"
       aria-label={`Viewing ${filePath}`}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 animate-fade-in"
     >
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/80 backdrop-blur-sm"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Modal Container */}
-      <div className="relative w-full max-w-4xl max-h-[85vh] glass-card flex flex-col overflow-hidden animate-slide-up shadow-2xl border border-white/10">
+      <div className="relative w-full max-w-4xl max-h-[85vh] bg-surface-card rounded-2xl flex flex-col overflow-hidden animate-slide-up shadow-elevated border border-white/10">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-slate-900/80">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/[0.08] bg-surface-subtle">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="text-xl">📄</span>
+            <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/10 flex items-center justify-center text-slate-300 shrink-0">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+              </svg>
+            </div>
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-slate-100 font-mono truncate">
+              <h2 className="text-sm font-semibold text-slate-100 font-mono truncate">
                 {filePath}
               </h2>
               {data && (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-400 font-mono mt-0.5">
                   {formatBytes(data.file.size)} • {lines.length} lines
                 </p>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             {data?.editUrl && (
               <a
                 href={data.editUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold
-                           bg-brand-600 hover:bg-brand-500 text-white
-                           transition-all duration-150 flex items-center gap-1.5 shadow-md shadow-brand-900/40"
+                className="btn-secondary text-xs !py-1 !px-2.5"
               >
-                <span>✏️</span> Edit on GitHub ↗
+                <span>Edit on GitHub</span>
+                <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 12L12 4M12 4H6M12 4V10" />
+                </svg>
               </a>
             )}
 
@@ -109,41 +125,44 @@ export default function FileViewerModal({ repoId, filePath, onClose }: FileViewe
               type="button"
               onClick={handleCopy}
               disabled={!data?.file.content}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium
-                         bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white
-                         transition-colors border border-white/10 disabled:opacity-40"
+              className="btn-secondary text-xs !py-1 !px-2.5"
             >
-              {copied ? '✓ Copied' : 'Copy'}
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              {copied ? 'Copied' : 'Copy'}
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
+              className="p-1.5 rounded-lg hover:bg-white/[0.06] text-slate-400 hover:text-white transition-colors"
               aria-label="Close"
             >
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                <path d="M5 5L15 15M15 5L5 15" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
               </svg>
             </button>
           </div>
         </div>
 
         {/* Content Viewer Body */}
-        <div className="flex-1 overflow-y-auto bg-[#0d1117] p-4 text-xs font-mono text-slate-200">
+        <div className="flex-1 overflow-y-auto bg-surface-subtle p-4 text-xs font-mono text-slate-200">
           {loading ? (
             <div className="flex justify-center py-16">
-              <div className="w-8 h-8 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
+              <div className="w-6 h-6 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
             </div>
           ) : !data?.file.content ? (
-            <div className="py-12 text-center text-slate-500">
+            <div className="py-12 text-center text-slate-400 text-xs">
               Binary or empty file cannot be previewed directly.
             </div>
           ) : (
             <div className="table w-full select-text border-collapse">
               {lines.map((line, idx) => (
-                <div key={idx} className="table-row hover:bg-white/5">
-                  <div className="table-cell text-right pr-4 text-slate-600 select-none w-10 text-[11px]">
+                <div key={idx} className="table-row hover:bg-white/[0.03]">
+                  <div className="table-cell text-right pr-4 text-slate-500 select-none w-10 text-[11px] font-mono">
                     {idx + 1}
                   </div>
                   <div className="table-cell whitespace-pre-wrap break-all leading-relaxed pl-2 text-slate-300">

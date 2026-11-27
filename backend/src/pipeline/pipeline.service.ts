@@ -90,22 +90,48 @@ export async function createPipelineRun(
   }
 
   // 2. Insert new run
-  const { data: newRun, error: insertErr } = await supabase
-    .from('pipeline_runs')
-    .insert({
-      repository_id: input.repositoryId,
-      commit_sha: input.commitSha,
-      before_sha: input.beforeSha ?? null,
-      branch: input.branch ?? 'main',
-      triggered_by: input.triggeredBy ?? null,
-      trigger_type: input.triggerType ?? 'webhook',
-      status: 'queued',
-      current_stage: 'webhook',
-      queued_at: new Date().toISOString(),
-      retry_count: 0,
-    })
-    .select('*')
-    .single()
+  const runPayload: Record<string, any> = {
+    repository_id: input.repositoryId,
+    commit_sha: input.commitSha,
+    before_sha: input.beforeSha ?? null,
+    branch: input.branch ?? 'main',
+    triggered_by: input.triggeredBy ?? null,
+    trigger_type: input.triggerType ?? 'webhook',
+    status: 'queued',
+    current_stage: 'webhook',
+    queued_at: new Date().toISOString(),
+    retry_count: 0,
+  }
+
+  let newRun: any = null
+  let insertErr: any = null
+
+  if (input.diagramOptions) {
+    const res = await supabase
+      .from('pipeline_runs')
+      .insert({ ...runPayload, diagram_options: input.diagramOptions })
+      .select('*')
+      .single()
+
+    if (!res.error && res.data) {
+      newRun = res.data
+    } else if (res.error?.message?.includes('diagram_options') || res.error?.message?.includes('column')) {
+      logger.warn({ err: res.error.message }, 'diagram_options column not present in pipeline_runs; falling back to standard run insert')
+    } else {
+      insertErr = res.error
+    }
+  }
+
+  if (!newRun && !insertErr) {
+    const standardRes = await supabase
+      .from('pipeline_runs')
+      .insert(runPayload)
+      .select('*')
+      .single()
+
+    newRun = standardRes.data
+    insertErr = standardRes.error
+  }
 
   if (insertErr || !newRun) {
     // Fallback: If unique constraint matched, update existing record instead of throwing error

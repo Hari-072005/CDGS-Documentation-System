@@ -163,4 +163,48 @@ BEGIN
 END;
 $$;
 
+-- =============================================================
+-- diagrams (Phase 6 - Mermaid Diagram Generator)
+-- =============================================================
+CREATE TABLE IF NOT EXISTS diagrams (
+  id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name         TEXT        NOT NULL,
+  description  TEXT        DEFAULT '',
+  diagram_type TEXT        NOT NULL,
+  mermaid_code TEXT        NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_diagrams_user_id ON diagrams(user_id);
+CREATE INDEX IF NOT EXISTS idx_diagrams_updated_at ON diagrams(updated_at DESC);
+
+-- =============================================================
+-- auth sessions (Phase 7 - Combined Inactivity & Absolute Timeout)
+-- =============================================================
+ALTER TABLE users
+  ALTER COLUMN github_id DROP NOT NULL,
+  ADD COLUMN IF NOT EXISTS password_hash TEXT,
+  ADD COLUMN IF NOT EXISTS github_2fa_verified_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id                  UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id             UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_token_hash  TEXT        NOT NULL UNIQUE,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  last_activity_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  idle_expires_at     TIMESTAMPTZ NOT NULL,
+  absolute_expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at          TIMESTAMPTZ DEFAULT NULL,
+  user_agent          TEXT,
+  ip_address          TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(session_token_hash);
+CREATE INDEX IF NOT EXISTS idx_sessions_idle_expires ON sessions(idle_expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_absolute_expires ON sessions(absolute_expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_revoked_at ON sessions(revoked_at);
+
 COMMIT;

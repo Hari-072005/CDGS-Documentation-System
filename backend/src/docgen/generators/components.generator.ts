@@ -5,9 +5,12 @@ import { computeContentHash } from '../parser.service'
 /**
  * Generates Frontend Component Documentation (`docs/components.md`).
  */
-export function generateComponentsDoc(ucm: UniversalCodeModel): GeneratedDocument | null {
+export function generateComponentsDoc(
+  ucm: UniversalCodeModel,
+  componentDiagramMarkdown?: string,
+): GeneratedDocument | null {
   const components = ucm.entities.filter((e) => e.kind === 'component' || e.kind === 'hook')
-  if (components.length === 0) return null
+  if (components.length === 0 && !componentDiagramMarkdown) return null
 
   const lines: string[] = [
     `# ${ucm.metadata.repoName} — Frontend Component Reference`,
@@ -17,6 +20,17 @@ export function generateComponentsDoc(ucm: UniversalCodeModel): GeneratedDocumen
     '---',
     '',
   ]
+
+  if (componentDiagramMarkdown) {
+    lines.push(
+      '## Component Subsystem Architecture',
+      '',
+      componentDiagramMarkdown,
+      '',
+      '---',
+      '',
+    )
+  }
 
   for (const comp of components) {
     lines.push(

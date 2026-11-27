@@ -52,6 +52,10 @@ const envSchema = z.object({
     .string()
     .min(32, 'COOKIE_SECRET must be at least 32 characters'),
 
+  // Auth — Session Management
+  SESSION_IDLE_TIMEOUT_MINUTES: z.string().default('30'),
+  SESSION_ABSOLUTE_TIMEOUT_HOURS: z.string().default('8'),
+
   // Auth — AES-256-GCM encryption key for GitHub tokens
   // Must be exactly 64 hex chars = 32 bytes.
   // Generate: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
@@ -130,6 +134,11 @@ export const config = {
     cookieSecret: parsed.COOKIE_SECRET,
     /** Raw 32-byte Buffer derived from the 64-char hex ENCRYPTION_KEY */
     encryptionKey: Buffer.from(parsed.ENCRYPTION_KEY, 'hex'),
+  },
+
+  session: {
+    idleTimeoutMinutes: parseInt(parsed.SESSION_IDLE_TIMEOUT_MINUTES, 10) || 30,
+    absoluteTimeoutHours: parseInt(parsed.SESSION_ABSOLUTE_TIMEOUT_HOURS, 10) || 8,
   },
 
   github: {

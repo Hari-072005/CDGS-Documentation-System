@@ -31,10 +31,10 @@ export default function Nav() {
               end={to === '/'}
               className={({ isActive }) =>
                 [
-                  'nav-link px-3 py-1.5 rounded-lg text-sm font-medium',
+                  'px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-all duration-150',
                   isActive
-                    ? 'bg-brand-600/20 text-brand-300 border border-brand-500/20'
-                    : 'hover:bg-white/5',
+                    ? 'bg-white/[0.08] text-white border border-white/10 shadow-subtle'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]',
                 ].join(' ')
               }
             >

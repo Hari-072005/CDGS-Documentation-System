@@ -4,13 +4,16 @@ import { createHash } from 'crypto'
 import type { ChangeSet } from '../pipeline/pipeline.types'
 import { detectRepositoryTechStack, detectLanguageFromExtension } from './detector.service'
 import { deduplicateWorkspaceFiles } from './dedup.service'
+import { classifyWorkspaceFiles } from './fileClassifier.service'
+import { buildRepositorySymbolIndex } from './symbolIndex.service'
+import { buildDependencyGraph } from './dependencyGraph.service'
 import { parsePythonFile } from './parsers/python.parser'
 import { parseTypeScriptFile } from './parsers/typescript.parser'
 import { parseJavaFile } from './parsers/java.parser'
 import { parseDatabaseFile } from './parsers/database.parser'
 import { parseGenericFile } from './parsers/generic.parser'
 import { buildUniversalCodeModel } from './semantic.service'
-import type { UniversalCodeModel, UCMEntity, UCMRoute, UCMDatabaseTable } from './ucm.types'
+import type { UniversalCodeModel, UCMEntity, UCMRoute, UCMDatabaseTable, FileClassificationResult } from './ucm.types'
 import { logger } from '../logger'
 
 /** Computes sha256 content hash */
@@ -65,16 +68,26 @@ export async function analyzeWorkspaceAndBuildUCM(
 ): Promise<UniversalCodeModel> {
   const rawRepoFiles = await getAllSourceFiles(workspaceDir)
 
-  // 1. Deduplicate files & resolve canonical relative paths (Phase 2)
+  // 1. Deduplicate files & resolve canonical relative paths
   const { canonicalFiles } = deduplicateWorkspaceFiles(rawRepoFiles)
 
-  // 2. Tech Stack & Language Detection
+  // 2. Classify workspace files
+  const classificationsMap = classifyWorkspaceFiles(canonicalFiles)
+  const classificationsList: FileClassificationResult[] = Object.values(classificationsMap)
+
+  // Filter out non-code assets, build artifacts, and raw documentation from AST parsing
+  const codeParseableFiles = canonicalFiles.filter((relPath) => {
+    const c = classificationsMap[relPath]
+    return c && (c.category === 'SOURCE_CODE' || c.category === 'CONFIGURATION' || c.category === 'DEPENDENCY_METADATA' || c.category === 'TEST')
+  })
+
+  // 3. Tech Stack & Language Detection
   const detection = await detectRepositoryTechStack(workspaceDir, canonicalFiles)
 
   const parsedItems: { entities: UCMEntity[]; routes: UCMRoute[]; databaseTables: UCMDatabaseTable[] }[] = []
 
-  // 3. Parse canonical source files using specialized parsers
-  for (const relPath of canonicalFiles) {
+  // 4. Parse source files using specialized AST parsers
+  for (const relPath of codeParseableFiles) {
     const fullPath = path.join(workspaceDir, relPath)
     try {
       const content = await fs.readFile(fullPath, 'utf8')
@@ -109,6 +122,14 @@ export async function analyzeWorkspaceAndBuildUCM(
     }
   }
 
-  // 4. Build Universal Code Model with semantic relationships
-  return buildUniversalCodeModel(repoName, commitSha, detection, parsedItems)
+  // 5. Build Universal Code Model with semantic relationships
+  const ucm = buildUniversalCodeModel(repoName, commitSha, detection, parsedItems)
+  ucm.metadata.classifications = classificationsList
+
+  // 6. Build Symbol Index & Dependency Graph
+  const sourceCodeFiles = canonicalFiles.filter((relPath) => classificationsMap[relPath]?.category === 'SOURCE_CODE')
+  ucm.symbolIndex = await buildRepositorySymbolIndex(workspaceDir, sourceCodeFiles)
+  ucm.dependencyGraph = buildDependencyGraph(ucm)
+
+  return ucm
 }

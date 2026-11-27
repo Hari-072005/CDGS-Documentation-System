@@ -157,7 +157,7 @@ CREATE TABLE users (
       const ucm = buildUniversalCodeModel('CDGS', 'abc123', {
         languages: { typescript: 1 },
         primaryLanguage: 'typescript',
-        frameworks: [],
+        frameworks: ['Express'],
         projectType: 'Web App',
         configFiles: [],
         totalFiles: 1,
@@ -167,7 +167,33 @@ CREATE TABLE users (
         envVars: [],
         runCommands: [],
         repositoryTree: 'project/',
-      }, [])
+      }, [
+        {
+          entities: [
+            {
+              id: 'ent1',
+              name: 'App',
+              kind: 'class',
+              language: 'typescript',
+              filePath: 'src/app.ts',
+            },
+          ],
+          routes: [],
+          databaseTables: [],
+        },
+      ])
+      ucm.symbolIndex = { 'src/app.ts': [{ id: 's1', name: 'App', type: 'class', filePath: 'src/app.ts', startLine: 1, endLine: 10, language: 'typescript' }] }
+      ucm.dependencyGraph = { nodes: [{ id: 'n1', name: 'App', type: 'class' }], edges: [] }
+      ucm.changeImpact = {
+        commitSha: 'abc123',
+        changedFiles: ['src/app.ts'],
+        changedSymbols: ['App'],
+        directDependents: [],
+        transitiveDependents: [],
+        affectedDocumentation: ['docs/index.md'],
+        unaffectedDocumentation: [],
+      }
+      ucm.metadata.classifications = [{ filePath: 'src/app.ts', category: 'SOURCE_CODE', extension: '.ts' }]
 
       const mockDocs = [
         { filePath: 'docs/index.md', docType: 'readme', title: 'Overview', content: 'Substantial content block with detailed description.', contentHash: 'hash1' },

@@ -212,12 +212,34 @@ export async function triggerPipelineHandler(
   try {
     const { triggerPipelineForRepo } = await import('./repositories.service')
     const commitSha = req.body?.commitSha as string | undefined
-    const pipelineRun = await triggerPipelineForRepo(req.user!.id, req.params.id, commitSha)
+    const diagramOptions = req.body?.diagramOptions
+    const pipelineRun = await triggerPipelineForRepo(req.user!.id, req.params.id, commitSha, diagramOptions)
 
     res.status(202).json({
       success: true,
       message: 'Pipeline run triggered and enqueued successfully.',
       data: { pipelineRun },
+    })
+  } catch (err) {
+    next(err)
+  }
+}
+
+/**
+ * GET /api/v1/repositories/:id/diagram-options
+ * Analyze repository and return available diagram types with evidence, AI recommendations, and previews.
+ */
+export async function getRepositoryDiagramOptionsHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const { getRepositoryDiagramOptionsService } = await import('./repositories.service')
+    const result = await getRepositoryDiagramOptionsService(req.user!.id, req.params.id)
+    res.json({
+      success: true,
+      data: result,
     })
   } catch (err) {
     next(err)

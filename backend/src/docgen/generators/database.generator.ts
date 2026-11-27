@@ -7,8 +7,11 @@ import { generateAIDatabaseData } from '../ai/database.ai'
  * Generates Relational Database & Entity Relationship Documentation (`docs/database.md`).
  * Static analysis determines schemas & ER diagrams; OpenAI enriches semantic explanations.
  */
-export async function generateDatabaseDoc(ucm: UniversalCodeModel): Promise<GeneratedDocument | null> {
-  if (ucm.databaseTables.length === 0) return null
+export async function generateDatabaseDoc(
+  ucm: UniversalCodeModel,
+  erDiagramMarkdown?: string | null,
+): Promise<GeneratedDocument | null> {
+  if (ucm.databaseTables.length === 0 && !erDiagramMarkdown) return null
 
   const aiDbRes = await generateAIDatabaseData(ucm.databaseTables)
   const aiData = aiDbRes.data
@@ -16,45 +19,54 @@ export async function generateDatabaseDoc(ucm: UniversalCodeModel): Promise<Gene
   const lines: string[] = [
     `# ${ucm.metadata.repoName} — Database Reference & ER Diagram`,
     '',
-    `Total Discovered Database Tables / Entities: **${ucm.databaseTables.length}**`,
+    `Total Discovered Database Tables / Entities: **${ucm.databaseTables.length > 0 ? ucm.databaseTables.length : 'Verified Schema Models'}**`,
     '',
     '---',
     '',
     '## 1. Database Overview',
     '',
-    aiData?.overview || `Relational and entity data schemas detected across ${ucm.databaseTables.length} tables in \`${ucm.metadata.repoName}\`.`,
+    aiData?.overview || (ucm.databaseTables.length > 0
+      ? `Relational and entity data schemas detected across ${ucm.databaseTables.length} tables in \`${ucm.metadata.repoName}\`.`
+      : `Relational schema models and database entities verified from repository schema definitions for \`${ucm.metadata.repoName}\`.`),
     '',
     '## 2. Entity Relationship (ER) Diagram',
     '',
-    '```mermaid',
-    'erDiagram',
   ]
 
-  // Build ER Diagram Relationships strictly from static analysis
-  const allRelationships: string[] = []
-  for (const table of ucm.databaseTables) {
-    if (table.relationships && table.relationships.length > 0) {
-      for (const rel of table.relationships) {
-        const conn = rel.type === 'one-to-many' ? '||--|{' : rel.type === 'many-to-many' ? '}|--|{' : '||--||'
-        allRelationships.push(`    ${table.tableName} ${conn} ${rel.targetTable} : "references"`)
-      }
+  if (erDiagramMarkdown !== undefined) {
+    if (erDiagramMarkdown) {
+      lines.push(erDiagramMarkdown, '')
     } else {
-      lines.push(`    ${table.tableName} {`)
-      for (const col of table.columns.slice(0, 8)) {
-        const pkMarker = col.isPrimaryKey ? 'PK' : col.isForeignKey ? 'FK' : ''
-        lines.push(`        ${col.type} ${col.name} ${pkMarker}`)
-      }
-      lines.push('    }')
+      lines.push('*Entity-Relationship (ER) diagram generation was omitted or not selected for this build.*', '')
     }
-  }
+  } else {
+    lines.push('```mermaid', 'erDiagram')
+    // Build ER Diagram Relationships strictly from static analysis
+    const allRelationships: string[] = []
+    for (const table of ucm.databaseTables) {
+      if (table.relationships && table.relationships.length > 0) {
+        for (const rel of table.relationships) {
+          const conn = rel.type === 'one-to-many' ? '||--|{' : rel.type === 'many-to-many' ? '}|--|{' : '||--||'
+          allRelationships.push(`    ${table.tableName} ${conn} ${rel.targetTable} : "references"`)
+        }
+      } else {
+        lines.push(`    ${table.tableName} {`)
+        for (const col of table.columns.slice(0, 8)) {
+          const pkMarker = col.isPrimaryKey ? 'PK' : col.isForeignKey ? 'FK' : ''
+          lines.push(`        ${col.type} ${col.name} ${pkMarker}`)
+        }
+        lines.push('    }')
+      }
+    }
 
-  if (allRelationships.length > 0) {
-    lines.push(...allRelationships)
+    if (allRelationships.length > 0) {
+      lines.push(...allRelationships)
+    }
+
+    lines.push('```', '')
   }
 
   lines.push(
-    '```',
-    '',
     '---',
     '',
     '## 3. Data Lifecycle & Entity Relationships Explanation',

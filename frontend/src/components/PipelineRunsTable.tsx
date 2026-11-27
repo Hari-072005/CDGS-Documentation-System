@@ -23,11 +23,11 @@ function getStatusBadge(status: PipelineRunItem['status']) {
     case 'running':
       return 'bg-blue-500/10 text-blue-400 border-blue-500/20'
     case 'queued':
-      return 'bg-slate-500/10 text-slate-400 border-slate-500/20'
+      return 'bg-slate-500/10 text-slate-300 border-slate-500/20'
     case 'retrying':
       return 'bg-amber-500/10 text-amber-400 border-amber-500/20'
     case 'failed':
-      return 'bg-red-500/10 text-red-400 border-red-500/20'
+      return 'bg-rose-500/10 text-rose-400 border-rose-500/20'
     default:
       return 'bg-slate-500/10 text-slate-400 border-slate-500/20'
   }
@@ -81,23 +81,40 @@ export default function PipelineRunsTable() {
   }
 
   return (
-    <div className="glass-card p-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+    <div className="glass-card p-5 sm:p-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
         <div>
-          <h2 className="text-xl font-extrabold text-slate-100 mb-1">Recent Pipeline Runs</h2>
+          <div className="flex items-center gap-2 mb-1">
+            <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
+            <h2 className="text-base font-bold tracking-tight text-white">
+              Recent Pipeline Runs
+            </h2>
+          </div>
           <p className="text-xs text-slate-400">
-            Real-time change detection & processing history across your repositories.
+            Real-time change detection, AST analysis, and documentation builds.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             disabled={triggeringAll}
             onClick={() => { void handleTriggerAllPipelines() }}
-            className="btn-primary !py-1.5 !px-3 !text-xs flex items-center gap-1.5 disabled:opacity-50"
+            className="btn-primary"
           >
-            <span className={triggeringAll ? 'animate-spin inline-block' : ''}>⚡</span>
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+              className={triggeringAll ? 'animate-spin' : ''}
+              aria-hidden="true"
+            >
+              <path d="M9 1.5L2 9H8L7 14.5L14 7H8L9 1.5Z" />
+            </svg>
             {triggeringAll ? 'Triggering…' : 'Run Pipeline for All Repos'}
           </button>
 
@@ -105,9 +122,23 @@ export default function PipelineRunsTable() {
             type="button"
             onClick={() => fetchRuns(true)}
             disabled={loading}
-            className="btn-secondary !py-1.5 !px-3 !text-xs flex items-center gap-1.5"
+            className="btn-secondary"
+            aria-label="Refresh pipeline runs"
           >
-            <span className={loading ? 'animate-spin inline-block' : ''}>↻</span>
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={loading ? 'animate-spin' : ''}
+              aria-hidden="true"
+            >
+              <path d="M14 8A6 6 0 1 1 8 2M14 2V8H8" />
+            </svg>
             Refresh
           </button>
         </div>
@@ -118,60 +149,64 @@ export default function PipelineRunsTable() {
           <div className="w-6 h-6 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
         </div>
       ) : runs.length === 0 ? (
-        <div className="py-12 text-center text-slate-400 text-sm border border-dashed border-white/10 rounded-xl space-y-4">
-          <p>No pipeline runs recorded yet. Run pipelines for existing repos or push code to trigger runs automatically.</p>
+        <div className="py-12 text-center text-slate-400 text-xs border border-dashed border-white/10 rounded-xl space-y-3 bg-surface-subtle">
+          <p>No pipeline runs recorded yet. Push code to any connected repo or click below to trigger builds.</p>
           <button
             type="button"
             disabled={triggeringAll}
             onClick={() => { void handleTriggerAllPipelines() }}
-            className="btn-primary text-xs inline-flex items-center gap-1.5"
+            className="btn-primary"
           >
-            <span className={triggeringAll ? 'animate-spin inline-block' : ''}>⚡</span>
-            {triggeringAll ? 'Running Pipelines…' : '⚡ Run Pipeline for All Repositories Now'}
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 1.5L2 9H8L7 14.5L14 7H8L9 1.5Z" />
+            </svg>
+            {triggeringAll ? 'Running Pipelines…' : 'Trigger Full Pipeline Now'}
           </button>
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left" aria-label="Recent pipeline runs">
+          <table className="w-full text-xs text-left" aria-label="Recent pipeline runs">
             <thead>
-              <tr className="border-b border-white/8 text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                <th className="pb-3">Repository</th>
-                <th className="pb-3">Commit</th>
-                <th className="pb-3">Branch</th>
-                <th className="pb-3">Status</th>
-                <th className="pb-3">Current Stage</th>
-                <th className="pb-3">Duration</th>
-                <th className="pb-3 text-right">Created</th>
+              <tr className="border-b border-white/[0.08] text-[11px] font-semibold text-slate-400 uppercase tracking-wider bg-surface-subtle">
+                <th className="px-4 py-2.5">Repository</th>
+                <th className="px-4 py-2.5">Commit</th>
+                <th className="px-4 py-2.5">Branch</th>
+                <th className="px-4 py-2.5">Status</th>
+                <th className="px-4 py-2.5">Stage</th>
+                <th className="px-4 py-2.5">Duration</th>
+                <th className="px-4 py-2.5 text-right">Triggered</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/5 font-mono text-xs">
+            <tbody className="divide-y divide-white/[0.04]">
               {runs.map((run) => (
-                <tr key={run.id} className="hover:bg-white/3 transition-colors">
-                  <td className="py-3 font-sans font-medium text-slate-200">
+                <tr key={run.id} className="hover:bg-white/[0.025] transition-colors">
+                  <td className="px-4 py-3 font-medium text-slate-200">
                     {run.repository?.full_name ?? '—'}
                   </td>
-                  <td className="py-3 text-brand-400 font-bold">
+                  <td className="px-4 py-3 font-mono font-medium text-brand-300">
                     {run.commit_sha.slice(0, 7)}
                   </td>
-                  <td className="py-3 text-slate-300">
-                    {run.branch}
+                  <td className="px-4 py-3">
+                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white/[0.04] text-slate-300 border border-white/5">
+                      {run.branch}
+                    </span>
                   </td>
-                  <td className="py-3 font-sans">
+                  <td className="px-4 py-3">
                     <span
-                      className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border uppercase ${getStatusBadge(
+                      className={`text-[10px] font-semibold font-mono uppercase px-2 py-0.5 rounded-full border ${getStatusBadge(
                         run.status,
                       )}`}
                     >
                       {run.status}
                     </span>
                   </td>
-                  <td className="py-3 font-sans text-slate-300 capitalize">
+                  <td className="px-4 py-3 text-slate-300 capitalize">
                     {run.current_stage}
                   </td>
-                  <td className="py-3 text-slate-400">
+                  <td className="px-4 py-3 text-slate-400 font-mono">
                     {run.duration_ms !== null ? `${run.duration_ms} ms` : '—'}
                   </td>
-                  <td className="py-3 text-slate-500 text-right font-sans text-[11px]">
+                  <td className="px-4 py-3 text-slate-400 text-right font-mono text-[11px]">
                     {new Date(run.created_at).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit',
@@ -186,4 +221,3 @@ export default function PipelineRunsTable() {
     </div>
   )
 }
-

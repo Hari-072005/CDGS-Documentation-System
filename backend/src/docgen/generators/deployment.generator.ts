@@ -6,9 +6,12 @@ import { computeContentHash } from '../parser.service'
  * Generates Containerization & Deployment Documentation (`docs/deployment.md`).
  * Only generated if Dockerfile, Compose, Kubernetes, CI/CD, or IaC manifests exist.
  */
-export function generateDeploymentDoc(ucm: UniversalCodeModel): GeneratedDocument | null {
+export function generateDeploymentDoc(
+  ucm: UniversalCodeModel,
+  deploymentDiagramMarkdown?: string,
+): GeneratedDocument | null {
   const meta = ucm.metadata
-  if (!meta.hasDocker && !meta.configFiles.some((f) => f.includes('docker') || f.includes('k8s') || f.includes('terraform') || f.includes('workflow'))) {
+  if (!meta.hasDocker && !deploymentDiagramMarkdown && !meta.configFiles.some((f) => f.includes('docker') || f.includes('k8s') || f.includes('terraform') || f.includes('workflow'))) {
     return null
   }
 
@@ -32,6 +35,17 @@ export function generateDeploymentDoc(ucm: UniversalCodeModel): GeneratedDocumen
     `- **CI/CD Pipelines**: ${hasCI ? '✅ Automation Workflows Detected' : 'Not detected'}`,
     '',
   ]
+
+  if (deploymentDiagramMarkdown) {
+    lines.push(
+      '## Infrastructure & Deployment Topology',
+      '',
+      deploymentDiagramMarkdown,
+      '',
+      '---',
+      '',
+    )
+  }
 
   if (hasDockerfile) {
     lines.push(

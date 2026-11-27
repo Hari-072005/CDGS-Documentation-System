@@ -1,4 +1,6 @@
 import puppeteer, { type Browser } from 'puppeteer'
+import fs from 'fs'
+import path from 'path'
 import { logger } from '../logger'
 
 export interface PDFDocItem {
@@ -17,48 +19,50 @@ export interface PDFExportOptions {
 }
 
 /**
- * Converts Markdown content to basic HTML for PDF rendering.
+ * Converts Markdown content to basic HTML for PDF rendering,
+ * extracting and protecting Mermaid diagrams and code blocks so syntax and arrows are preserved intact.
  */
 function markdownToHtml(md: string): string {
-  let html = md
-    // Escape standard raw html tags slightly if needed
+  // 1. Extract all mermaid code blocks before any escaping or newline alteration
+  const mermaidBlocks: string[] = []
+  let processed = md.replace(/```mermaid\s*([\s\S]*?)```/gi, (_, code) => {
+    const placeholder = `__CDGS_MERMAID_BLOCK_${mermaidBlocks.length}__`
+    mermaidBlocks.push(code.trim())
+    return placeholder
+  })
+
+  // 2. Extract standard code blocks
+  const codeBlocks: Array<{ lang: string; code: string }> = []
+  processed = processed.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+    const placeholder = `__CDGS_CODE_BLOCK_${codeBlocks.length}__`
+    codeBlocks.push({ lang: lang || 'text', code: code.trim() })
+    return placeholder
+  })
+
+  // 3. Escape standard raw HTML tags in text
+  processed = processed
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
 
-  // Handle Mermaid Code Blocks
-  html = html.replace(
-    /&lt;```mermaid([\s\S]*?)```&gt;/g,
-    (_, diagram) => `<div class="mermaid-container"><div class="mermaid">${diagram.trim()}</div></div>`,
-  )
-  html = html.replace(
-    /```mermaid([\s\S]*?)```/g,
-    (_, diagram) => `<div class="mermaid-container"><div class="mermaid">${diagram.trim()}</div></div>`,
-  )
-
-  // Handle Syntax Highlighting Code Blocks
-  html = html.replace(
-    /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g,
-    (_, lang, code) => `<pre class="code-block"><code class="language-${lang}">${code.trim()}</code></pre>`,
-  )
-
   // Blockquotes
-  html = html.replace(/^&gt;\s?(.*$)/gim, '<blockquote>$1</blockquote>')
+  processed = processed.replace(/^&gt;\s?(.*$)/gim, '<blockquote>$1</blockquote>')
 
   // Headings
-  html = html
+  processed = processed
     .replace(/^# (.*$)/gim, '<h1 class="section-title">$1</h1>')
     .replace(/^## (.*$)/gim, '<h2 class="section-heading">$1</h2>')
     .replace(/^### (.*$)/gim, '<h3 class="subsection-heading">$1</h3>')
     .replace(/^#### (.*$)/gim, '<h4 class="sub-subsection-heading">$1</h4>')
 
   // Inline formatting
-  html = html
+  processed = processed
     .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.*?)\*/g, '<em>$1</em>')
     .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
 
   // Tables
-  html = html.replace(
+  processed = processed.replace(
     /((?:\|.*?\|\n)+)/g,
     (tableMatch) => {
       const rows = tableMatch.trim().split('\n')
@@ -88,13 +92,31 @@ function markdownToHtml(md: string): string {
   )
 
   // Unordered Lists
-  html = html.replace(/^\-\s+(.*$)/gim, '<ul><li>$1</li></ul>')
-  html = html.replace(/<\/ul>\n<ul>/g, '\n')
+  processed = processed.replace(/^\-\s+(.*$)/gim, '<ul><li>$1</li></ul>')
+  processed = processed.replace(/<\/ul>\n<ul>/g, '\n')
 
   // Line breaks & paragraphs
-  html = html.replace(/\n\n/g, '<br/>')
+  processed = processed.replace(/\n\n/g, '<br/>')
 
-  return html
+  // 4. Restore Code Blocks
+  codeBlocks.forEach((b, idx) => {
+    const escapedCode = b.code
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+    const replacement = `<pre class="code-block"><code class="language-${b.lang}">${escapedCode}</code></pre>`
+    processed = processed.replace(`__CDGS_CODE_BLOCK_${idx}__`, replacement)
+  })
+
+  // 5. Restore Mermaid Blocks with clean, uncorrupted diagram syntax and data-code preservation
+  mermaidBlocks.forEach((code, idx) => {
+    const safeCode = code.replace(/<\/div>/gi, '').trim()
+    const base64Code = Buffer.from(safeCode, 'utf8').toString('base64')
+    const replacement = `<div class="mermaid-container"><div class="mermaid" data-code="${base64Code}">${safeCode}</div></div>`
+    processed = processed.replace(`__CDGS_MERMAID_BLOCK_${idx}__`, replacement)
+  })
+
+  return processed
 }
 
 /**
@@ -356,15 +378,37 @@ export async function generateDocumentationPDF(opts: PDFExportOptions): Promise<
     }
     .mermaid-container {
       display: flex;
+      flex-direction: column;
+      align-items: center;
       justify-content: center;
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
       border-radius: 8px;
-      padding: 20px;
-      margin: 16px 0;
+      padding: 24px;
+      margin: 20px 0;
+      page-break-inside: avoid;
+      break-inside: avoid;
+      max-width: 100%;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
     }
     .mermaid {
-      font-family: sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 100%;
+      text-align: center;
+      width: 100%;
+    }
+    .mermaid svg {
+      max-width: 100% !important;
+      height: auto !important;
+      display: block;
+      margin: 0 auto;
+    }
+    .diagram-caption {
+      margin-top: 14px;
+      font-size: 11px;
+      font-style: italic;
+      color: #64748b;
+      text-align: center;
     }
   </style>
 </head>
@@ -419,14 +463,6 @@ export async function generateDocumentationPDF(opts: PDFExportOptions): Promise<
 
   <!-- Documentation Content Sections -->
   ${bodySections}
-
-  <script>
-    window.addEventListener('DOMContentLoaded', () => {
-      if (window.mermaid) {
-        window.mermaid.initialize({ startOnLoad: true, theme: 'default' });
-      }
-    });
-  </script>
 </body>
 </html>`
 
@@ -448,14 +484,95 @@ export async function generateDocumentationPDF(opts: PDFExportOptions): Promise<
     const page = await browser.newPage()
     await page.setContent(fullHtml, { waitUntil: 'domcontentloaded', timeout: 15000 })
 
-    // Wait a brief moment for Mermaid to complete client-side SVG rendering
-    try {
-      await page.evaluate(() => {
-        return new Promise((resolve) => setTimeout(resolve, 800))
-      })
-    } catch {
-      // Ignore evaluation timeout
+    // Resolve local Mermaid library path if available, or fallback to CDN
+    const possiblePaths = [
+      path.resolve(process.cwd(), 'frontend/node_modules/mermaid/dist/mermaid.min.js'),
+      path.resolve(process.cwd(), '../frontend/node_modules/mermaid/dist/mermaid.min.js'),
+      path.resolve(__dirname, '../../../frontend/node_modules/mermaid/dist/mermaid.min.js'),
+      path.resolve(__dirname, '../../../../frontend/node_modules/mermaid/dist/mermaid.min.js'),
+    ]
+    const localMermaidPath = possiblePaths.find((p) => fs.existsSync(p))
+
+    if (localMermaidPath) {
+      logger.info({ localMermaidPath }, 'Injecting local Mermaid.js into Puppeteer page')
+      await page.addScriptTag({ path: localMermaidPath })
+    } else {
+      logger.info('Injecting CDN Mermaid.js into Puppeteer page')
+      await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js' })
     }
+
+    // Explicitly render each Mermaid diagram and ensure SVG elements are produced
+    const renderStats = await page.evaluate(async () => {
+      const mermaidEls = document.querySelectorAll('.mermaid')
+      if (mermaidEls.length === 0) {
+        return { count: 0, rendered: 0, errors: [] }
+      }
+
+      const win = window as any
+      if (!win.mermaid) {
+        throw new Error('Mermaid.js library was not loaded on page')
+      }
+
+      win.mermaid.initialize({
+        startOnLoad: false,
+        theme: 'default',
+        securityLevel: 'loose',
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        flowchart: { useMaxWidth: true, htmlLabels: true, curve: 'basis' },
+        sequence: { useMaxWidth: true, showSequenceNumbers: true },
+        er: { useMaxWidth: true },
+      })
+
+      const errors: string[] = []
+
+      for (let i = 0; i < mermaidEls.length; i++) {
+        const el = mermaidEls[i] as HTMLElement
+        if (el.querySelector('svg')) {
+          continue
+        }
+
+        let code = ''
+        const base64Code = el.getAttribute('data-code')
+        if (base64Code) {
+          try {
+            code = atob(base64Code)
+          } catch {
+            code = el.textContent || el.innerText || ''
+          }
+        } else {
+          code = el.textContent || el.innerText || ''
+        }
+
+        try {
+          const id = `rendered-mermaid-${i}-${Date.now()}`
+          const { svg } = await win.mermaid.render(id, code.trim())
+          el.innerHTML = svg
+        } catch (err: any) {
+          const msg = err?.message || 'Syntax error'
+          errors.push(`Diagram ${i + 1}: ${msg}`)
+          el.innerHTML = `<div class="diagram-error" style="color: #ef4444; background: #fee2e2; border: 1px solid #f87171; padding: 12px; border-radius: 6px; font-family: monospace; font-size: 11px;">
+            ⚠️ Diagram rendering failed: ${msg}
+          </div>`
+        }
+      }
+
+      // Ensure proper scaling and sizing for A4 printing
+      document.querySelectorAll('.mermaid svg').forEach((svg: Element) => {
+        svg.removeAttribute('height')
+        svg.setAttribute('style', 'max-width: 100% !important; height: auto !important; display: block; margin: 0 auto;')
+      })
+
+      const renderedCount = document.querySelectorAll('.mermaid svg').length
+      return { count: mermaidEls.length, rendered: renderedCount, errors }
+    })
+
+    if (renderStats.errors.length > 0) {
+      logger.warn({ errors: renderStats.errors }, 'Some Mermaid diagrams encountered errors during PDF rendering')
+    }
+    logger.info({ renderStats }, 'Mermaid SVG rendering completed successfully for PDF generation')
+
+    // Allow browser brief layout reflow
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)))
 
     const pdfBuffer = await page.pdf({
       format: 'A4',

@@ -7,6 +7,11 @@
 export type PipelineStatus = 'queued' | 'running' | 'success' | 'failed' | 'retrying'
 export type PipelineStage = 'webhook' | 'clone' | 'diff' | 'docgen' | 'ai' | 'publish'
 
+export interface PipelineDiagramOptions {
+  mode: 'custom' | 'ai_recommended' | 'all_applicable'
+  selectedDiagramTypes: string[]
+}
+
 /** Shared Contract #1: Queue Job Payload (Hari produces, Lokesh consumes) */
 export interface DocumentationPipelineJob {
   pipelineRunId: string
@@ -18,6 +23,7 @@ export interface DocumentationPipelineJob {
   beforeSha: string
   afterSha: string
   triggeredBy?: string  // userId who triggered (for notifications)
+  diagramOptions?: PipelineDiagramOptions
 }
 
 /** Shared Contract #2: ChangeSet Output (Lokesh produces, Eswar stores, Phase 4 consumes) */
@@ -57,6 +63,7 @@ export interface PipelineRun {
   error_message: string | null
   retry_count: number
   changeset: ChangeSet | null
+  diagram_options?: PipelineDiagramOptions | null
   created_at: string
   updated_at: string
   // Optional expanded repository relation
@@ -89,6 +96,7 @@ export interface CreatePipelineRunInput {
   branch: string
   triggeredBy?: string
   triggerType?: 'webhook' | 'manual' | 'scheduled'
+  diagramOptions?: PipelineDiagramOptions
 }
 
 /** Input DTO for updating stage progress */

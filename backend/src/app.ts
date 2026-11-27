@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit'
 import { logger } from './logger'
 import { config } from './config'
 import { apiRouter } from './routes'
+import { diagramsRouter } from './diagrams/diagrams.router'
 import { errorHandler } from './middleware/errorHandler'
 import { mountSwagger } from './swagger/swagger'
 
@@ -68,6 +69,7 @@ export function createApp(): Application {
 
   // ── API routes ────────────────────────────────────────────
   app.use('/api/v1', apiRouter)
+  app.use('/api/diagrams', diagramsRouter)
 
   // ── Swagger UI ────────────────────────────────────────────
   mountSwagger(app)

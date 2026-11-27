@@ -25,13 +25,13 @@ interface RepositoryCardProps {
 }
 
 const LANGUAGE_COLORS: Record<string, string> = {
-  TypeScript: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
-  JavaScript: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30',
-  Python: 'bg-green-500/20 text-green-300 border-green-500/30',
-  Go: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30',
-  Rust: 'bg-orange-500/20 text-orange-300 border-orange-500/30',
-  Java: 'bg-red-500/20 text-red-300 border-red-500/30',
-  default: 'bg-slate-500/20 text-slate-300 border-slate-500/30',
+  TypeScript: 'bg-blue-500/15 text-blue-300 border-blue-500/25',
+  JavaScript: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/25',
+  Python: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25',
+  Go: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/25',
+  Rust: 'bg-orange-500/15 text-orange-300 border-orange-500/25',
+  Java: 'bg-red-500/15 text-red-300 border-red-500/25',
+  default: 'bg-slate-500/15 text-slate-300 border-slate-500/25',
 }
 
 function getLanguageColor(lang: string | null) {
@@ -49,15 +49,14 @@ export default function RepositoryCard({ repo }: RepositoryCardProps) {
   )
 
   return (
-    <div className="glass-card p-6 flex flex-col gap-3 hover:border-brand-500/30
-                    hover:bg-brand-600/5 transition-all duration-200 group">
+    <div className="card-interactive p-5 flex flex-col gap-3 group">
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <Link
             to={`/repositories/${repo.id}`}
             id={`repo-card-${repo.id}`}
-            className="font-semibold text-slate-100 group-hover:text-brand-300
+            className="font-semibold text-sm text-slate-100 group-hover:text-brand-300
                        transition-colors duration-150 truncate block"
           >
             {repo.owner}/{repo.name}
@@ -67,7 +66,7 @@ export default function RepositoryCard({ repo }: RepositoryCardProps) {
               href={repo.html_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-xs text-slate-500 hover:text-slate-400 transition-colors"
+              className="text-xs text-slate-400 hover:text-slate-300 transition-colors inline-block mt-0.5"
             >
               github.com/{repo.full_name}
             </a>
@@ -76,10 +75,10 @@ export default function RepositoryCard({ repo }: RepositoryCardProps) {
 
         {/* Private badge */}
         <span
-          className={`shrink-0 text-xs font-medium px-2 py-0.5 rounded-full border ${
+          className={`shrink-0 text-[11px] font-medium font-mono px-2 py-0.5 rounded-full border ${
             repo.is_private
-              ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-              : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+              ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+              : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
           }`}
         >
           {repo.is_private ? 'Private' : 'Public'}
@@ -88,21 +87,21 @@ export default function RepositoryCard({ repo }: RepositoryCardProps) {
 
       {/* Description */}
       {repo.description && (
-        <p className="text-sm text-slate-400 line-clamp-2 leading-relaxed">
+        <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
           {repo.description}
         </p>
       )}
 
       {/* Footer */}
-      <div className="flex items-center justify-between mt-auto pt-2">
+      <div className="flex items-center justify-between mt-auto pt-2 border-t border-white/[0.04]">
         {repo.language && (
           <span
-            className={`text-xs font-medium px-2 py-0.5 rounded-full border ${getLanguageColor(repo.language)}`}
+            className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${getLanguageColor(repo.language)}`}
           >
             {repo.language}
           </span>
         )}
-        <span className="text-xs text-slate-500 ml-auto">{timeAgo}</span>
+        <span className="text-xs text-slate-400 font-mono ml-auto">{timeAgo}</span>
       </div>
     </div>
   )

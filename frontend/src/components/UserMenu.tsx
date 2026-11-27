@@ -56,28 +56,32 @@ export default function UserMenu({ user }: UserMenuProps) {
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="true"
         aria-expanded={open}
-        className="flex items-center gap-2 rounded-xl px-2 py-1.5
-                   hover:bg-white/5 transition-colors duration-150
+        className="flex items-center gap-2 rounded-lg px-2 py-1.5
+                   hover:bg-white/[0.05] transition-colors duration-150
                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
       >
         {user.githubAvatarUrl ? (
           <img
             src={user.githubAvatarUrl}
             alt={`${user.githubLogin}'s avatar`}
-            className="w-8 h-8 rounded-full ring-2 ring-brand-500/30"
+            width={28}
+            height={28}
+            decoding="async"
+            style={{ aspectRatio: '1 / 1' }}
+            className="w-7 h-7 rounded-full ring-1 ring-white/10 shrink-0 aspect-square object-cover"
           />
         ) : (
-          <div className="w-8 h-8 rounded-full bg-brand-600 flex items-center justify-center
-                          text-xs font-bold text-white ring-2 ring-brand-500/30">
+          <div className="w-7 h-7 rounded-full bg-brand-600 flex items-center justify-center
+                          text-[11px] font-bold text-white ring-1 ring-white/10">
             {initials}
           </div>
         )}
-        <span className="text-sm text-slate-300 font-medium hidden sm:block">
+        <span className="text-xs text-slate-300 font-medium hidden sm:block">
           {user.githubLogin}
         </span>
         <svg
-          width="14"
-          height="14"
+          width="12"
+          height="12"
           viewBox="0 0 14 14"
           fill="none"
           aria-hidden="true"
@@ -91,16 +95,16 @@ export default function UserMenu({ user }: UserMenuProps) {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-2 w-52 rounded-2xl
-                     border border-white/10 bg-surface-50 shadow-2xl shadow-black/40
+          className="absolute right-0 top-full mt-2 w-52 rounded-xl
+                     border border-white/10 bg-surface-overlay shadow-elevated
                      backdrop-blur-md py-1 z-50 animate-fade-in"
         >
           {/* User info header */}
-          <div className="px-4 py-3 border-b border-white/8">
-            <p className="text-sm font-semibold text-slate-100 truncate">
+          <div className="px-3.5 py-2.5 border-b border-white/[0.06]">
+            <p className="text-xs font-semibold text-slate-100 truncate">
               {user.githubName ?? user.githubLogin}
             </p>
-            <p className="text-xs text-slate-400 truncate">
+            <p className="text-[11px] text-slate-400 truncate font-mono">
               @{user.githubLogin}
             </p>
           </div>
@@ -118,8 +122,8 @@ export default function UserMenu({ user }: UserMenuProps) {
                 to={to}
                 role="menuitem"
                 onClick={() => setOpen(false)}
-                className="flex items-center px-4 py-2 text-sm text-slate-300
-                           hover:bg-white/5 hover:text-slate-100
+                className="flex items-center px-3.5 py-1.5 text-xs text-slate-300
+                           hover:bg-white/[0.05] hover:text-white
                            transition-colors duration-100"
               >
                 {label}
@@ -128,13 +132,13 @@ export default function UserMenu({ user }: UserMenuProps) {
           </div>
 
           {/* Logout */}
-          <div className="border-t border-white/8 py-1">
+          <div className="border-t border-white/[0.06] py-1">
             <button
               id="menu-logout"
               type="button"
               role="menuitem"
               onClick={() => { setOpen(false); void handleLogout() }}
-              className="flex items-center w-full px-4 py-2 text-sm text-red-400
+              className="flex items-center w-full px-3.5 py-1.5 text-xs text-red-400
                          hover:bg-red-500/10 hover:text-red-300
                          transition-colors duration-100"
             >

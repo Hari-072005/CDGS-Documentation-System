@@ -6,6 +6,7 @@ import { enqueuePipelineJob } from '../queue/queue.service'
 import { HttpError } from '../middleware/errorHandler'
 import { logger } from '../logger'
 import type { ImportRepositoryBody } from './repositories.schema'
+import type { PipelineDiagramOptions, PipelineRun } from '../pipeline/pipeline.types'
 
 /** Shape of a repository record as stored/returned by CDGS */
 export interface Repository {
@@ -303,7 +304,8 @@ export async function triggerPipelineForRepo(
   userId: string,
   repoId: string,
   commitSha?: string,
-) {
+  diagramOptions?: PipelineDiagramOptions,
+): Promise<PipelineRun> {
   const repo = await getRepository(userId, repoId)
   const branch = repo.selected_branch ?? repo.default_branch ?? 'main'
 
@@ -348,6 +350,7 @@ export async function triggerPipelineForRepo(
     branch,
     triggeredBy: userId,
     triggerType: 'manual',
+    diagramOptions,
   })
 
   try {
@@ -361,6 +364,7 @@ export async function triggerPipelineForRepo(
       beforeSha,
       afterSha,
       triggeredBy: userId,
+      diagramOptions,
     })
   } catch (err: any) {
     logger.error({ err: err?.message, runId: pipelineRun.id }, 'Failed to enqueue pipeline job')
@@ -387,6 +391,47 @@ export async function triggerPipelineForRepo(
   }
 
   return pipelineRun
+}
+
+/**
+ * Analyzes repository and evaluates diagram options with availability status,
+ * evidence trails, AI recommendations, and interactive Mermaid previews.
+ */
+export async function getRepositoryDiagramOptionsService(
+  userId: string,
+  repoId: string,
+) {
+  const { analyzeProjectForUser } = await import('../diagrams/diagrams.service')
+  const {
+    evaluateDiagramOptionsForProject,
+    generateProjectDiagram,
+  } = await import('../diagrams/diagramGenerator.service')
+
+  const projectModel = await analyzeProjectForUser(userId, repoId)
+  const evaluations = evaluateDiagramOptionsForProject(projectModel)
+
+  const diagrams = evaluations.map((item) => {
+    let previewMermaid: string | null = null
+    if (item.available) {
+      try {
+        const genResult = generateProjectDiagram(projectModel, item.name as any)
+        previewMermaid = genResult.mermaidCode
+      } catch (err: any) {
+        logger.warn({ err: err?.message, diagramId: item.id }, 'Failed to generate preview Mermaid code for option')
+      }
+    }
+    return {
+      ...item,
+      previewMermaid,
+    }
+  })
+
+  return {
+    projectName: projectModel.projectName,
+    projectType: projectModel.projectType,
+    primaryLanguage: projectModel.technologies.primaryLanguage,
+    diagrams,
+  }
 }
 
 /**

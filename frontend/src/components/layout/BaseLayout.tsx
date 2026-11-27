@@ -12,7 +12,7 @@ export default function BaseLayout() {
       <main className="flex-1">
         <Outlet />
       </main>
-      <footer className="border-t border-white/5 py-6 text-center text-sm text-slate-500">
+      <footer className="border-t border-white/5 py-6 text-center text-sm text-slate-400">
         © {new Date().getFullYear()} CDGS — Continuous Documentation Generation System
       </footer>
     </div>

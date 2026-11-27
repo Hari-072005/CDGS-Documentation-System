@@ -1,8 +1,25 @@
 /**
- * Universal Code Model (UCM) Specification for CDGS.
+ * Universal Code Model (UCM) & Industry System Types Specification for CDGS.
  * Language-Agnostic Intermediate Representation for code entities,
- * API routes, database schemas, and architectural dependencies.
+ * API routes, database schemas, symbol indexing, dependency graph, and change impact.
  */
+
+export type FileCategory =
+  | 'SOURCE_CODE'
+  | 'CONFIGURATION'
+  | 'DOCUMENTATION'
+  | 'TEST'
+  | 'ASSET'
+  | 'BUILD_ARTIFACT'
+  | 'DEPENDENCY_METADATA'
+  | 'UNKNOWN'
+
+export interface FileClassificationResult {
+  filePath: string
+  category: FileCategory
+  extension: string
+  mimeTypeHint?: string
+}
 
 export type UCMEntityKind =
   | 'repository'
@@ -90,6 +107,54 @@ export interface UCMEntity {
   relatedDatabaseTables?: string[]
   sourceCodeSnippet?: string
 }
+
+export interface SymbolItem {
+  id: string
+  name: string
+  type: string
+  filePath: string
+  startLine: number
+  endLine: number
+  parent?: string
+  parameters?: UCMParameter[]
+  returnType?: string
+  dependencies?: string[]
+  language: string
+}
+
+export type SymbolIndex = Record<string, SymbolItem[]>
+
+export interface DependencyNode {
+  id: string
+  name: string
+  type: string
+  filePath?: string
+}
+
+export interface DependencyEdge {
+  source: string
+  target: string
+  relationship: 'IMPORTS' | 'CALLS' | 'INHERITS' | 'COMPONENT_USE' | 'API_CALL' | 'DB_ACCESS'
+  file?: string
+  line?: number
+}
+
+export interface DependencyGraph {
+  nodes: DependencyNode[]
+  edges: DependencyEdge[]
+}
+
+export interface ChangeImpactReport {
+  commitSha: string
+  changedFiles: string[]
+  changedSymbols: string[]
+  directDependents: string[]
+  transitiveDependents: string[]
+  affectedDocumentation: string[]
+  unaffectedDocumentation: string[]
+}
+
+export type StalenessStatus = 'UP_TO_DATE' | 'STALE' | 'UNKNOWN'
 
 export interface UCMRouteParameter {
   name: string
@@ -188,9 +253,13 @@ export interface UniversalCodeModel {
     envVars: UCMEnvVar[]
     runCommands: string[]
     repositoryTree: string
+    classifications?: FileClassificationResult[]
   }
   entities: UCMEntity[]
   routes: UCMRoute[]
   databaseTables: UCMDatabaseTable[]
   dependencies: UCMDependency[]
+  symbolIndex?: SymbolIndex
+  dependencyGraph?: DependencyGraph
+  changeImpact?: ChangeImpactReport
 }

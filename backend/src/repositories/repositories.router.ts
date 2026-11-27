@@ -13,6 +13,7 @@ import {
   getRepositoryFileHandler,
   triggerPipelineHandler,
   triggerAllPipelinesHandler,
+  getRepositoryDiagramOptionsHandler,
 } from './repositories.controller'
 import {
   getRepoDocVersionsHandler,
@@ -20,6 +21,8 @@ import {
   getDocVersionByIdHandler,
   downloadLatestDocPdfHandler,
   downloadVersionDocPdfHandler,
+  downloadLatestDocDocxHandler,
+  downloadVersionDocDocxHandler,
 } from './docgen.controller'
 
 export const repositoriesRouter = Router()
@@ -58,6 +61,12 @@ repositoriesRouter.get('/:id', validateRepoIdParam, getRepositoryHandler)
 repositoriesRouter.post('/:id/trigger-pipeline', validateRepoIdParam, triggerPipelineHandler)
 
 /**
+ * @route GET /api/v1/repositories/:id/diagram-options
+ * @desc  Analyze repository and return available diagram types with evidence, recommendations, and previews
+ */
+repositoriesRouter.get('/:id/diagram-options', validateRepoIdParam, getRepositoryDiagramOptionsHandler)
+
+/**
  * @route GET /api/v1/repositories/:id/languages
  * @desc  Get repository language breakdown
  */
@@ -88,6 +97,12 @@ repositoriesRouter.get('/:id/file', validateRepoIdParam, getRepositoryFileHandle
 repositoriesRouter.get('/:id/docs/latest/pdf', validateRepoIdParam, downloadLatestDocPdfHandler)
 
 /**
+ * @route GET /api/v1/repositories/:id/docs/latest/docx
+ * @desc  Export latest generated documentation snapshot as Word DOCX
+ */
+repositoriesRouter.get('/:id/docs/latest/docx', validateRepoIdParam, downloadLatestDocDocxHandler)
+
+/**
  * @route GET /api/v1/repositories/:id/docs/latest
  * @desc  Get latest generated documentation version and artifacts
  */
@@ -104,6 +119,12 @@ repositoriesRouter.get('/:id/docs/versions', validateRepoIdParam, getRepoDocVers
  * @desc  Export specific generated documentation version snapshot as PDF
  */
 repositoriesRouter.get('/:id/docs/versions/:versionId/pdf', validateRepoIdParam, downloadVersionDocPdfHandler)
+
+/**
+ * @route GET /api/v1/repositories/:id/docs/versions/:versionId/docx
+ * @desc  Export specific generated documentation version snapshot as Word DOCX
+ */
+repositoriesRouter.get('/:id/docs/versions/:versionId/docx', validateRepoIdParam, downloadVersionDocDocxHandler)
 
 /**
  * @route GET /api/v1/repositories/:id/docs/versions/:versionId

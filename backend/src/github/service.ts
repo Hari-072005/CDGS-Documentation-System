@@ -10,6 +10,7 @@ export interface GitHubUser {
   name: string | null
   avatar_url: string
   email: string | null
+  two_factor_authentication?: boolean
 }
 
 /** GitHub repository shape returned by GET /user/repos and GET /repos/:owner/:repo */
@@ -61,30 +62,50 @@ function createGitHubClient(encryptedToken: string): ReturnType<typeof axios.cre
  * @returns The raw GitHub access token (will be encrypted before storing)
  * @throws On network failure or GitHub error response
  */
-export async function exchangeCodeForToken(code: string): Promise<string> {
-  const response = await axios.post<TokenResponse>(
-    config.github.tokenUrl,
-    {
-      client_id: config.github.clientId,
-      client_secret: config.github.clientSecret,
-      code,
-    },
-    {
-      headers: { Accept: 'application/json' },
-      timeout: 10_000,
-    },
-  )
+export async function exchangeCodeForToken(
+  code: string,
+  codeVerifier?: string,
+): Promise<string> {
+  const redirectUri = `${config.isProduction ? 'https' : 'http'}://localhost:${config.port}/api/v1/auth/github/callback`
 
-  const { access_token } = response.data
-
-  if (!access_token) {
-    logger.warn('GitHub token exchange returned no access_token')
-    throw new Error('GitHub token exchange failed — no access_token in response')
+  const payload: Record<string, string> = {
+    client_id: config.github.clientId,
+    client_secret: config.github.clientSecret,
+    code,
+    redirect_uri: redirectUri,
   }
 
-  // NOTE: we return the raw token here ONLY so auth.service can encrypt it
-  // immediately before storing. It is never logged.
-  return access_token
+  if (codeVerifier) {
+    payload.code_verifier = codeVerifier
+  }
+
+  try {
+    const response = await axios.post<TokenResponse & { error?: string; error_description?: string }>(
+      config.github.tokenUrl,
+      payload,
+      {
+        headers: { Accept: 'application/json' },
+        timeout: 10_000,
+      },
+    )
+
+    const { access_token, error, error_description } = response.data
+
+    if (error || !access_token) {
+      logger.warn({ error, error_description }, 'GitHub token exchange returned error')
+      throw new Error(error_description || error || 'GitHub token exchange failed — no access_token in response')
+    }
+
+    return access_token
+  } catch (err: unknown) {
+    if (axios.isAxiosError(err)) {
+      const errorData = err.response?.data
+      logger.error({ status: err.response?.status, data: errorData }, 'GitHub OAuth token exchange HTTP error')
+      const msg = errorData?.error_description || errorData?.error || err.message
+      throw new Error(`GitHub token exchange failed: ${msg}`)
+    }
+    throw err
+  }
 }
 
 /**

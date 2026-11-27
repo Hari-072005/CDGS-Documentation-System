@@ -7,10 +7,25 @@ import { config } from '../config'
  * In development, uses pino-pretty for human-readable output.
  * In production, outputs NDJSON for log aggregation (Datadog, Loki, etc.).
  *
- * Level is controlled by the LOG_LEVEL environment variable.
+ * Sensitive fields (cookies, authorization headers, passwords, session tokens)
+ * are strictly redacted to comply with security requirements.
  */
 export const logger = pino({
   level: config.logLevel,
+  redact: {
+    paths: [
+      'req.headers.cookie',
+      'req.headers.authorization',
+      'req.body.password',
+      'password',
+      'password_hash',
+      'sessionToken',
+      'session_token',
+      'session_token_hash',
+      'github_access_token_enc',
+    ],
+    censor: '[REDACTED]',
+  },
   ...(config.isProduction
     ? {
         // Production: raw NDJSON — fast and aggregator-friendly

@@ -3,6 +3,7 @@ import { getSupabaseClient } from '../db/supabaseClient'
 import { updateStageProgress, completePipelineRun } from '../pipeline/pipeline.service'
 import { checkoutRepository, cleanupWorkspace, getWorkspacePath } from '../git/git.service'
 import { generateChangeSet } from '../git/diff.service'
+import { detectWorkspaceChangedStructures } from '../codeAnalyzer/gitDiffAnalyzer'
 import { generateAndPersistDocumentation } from '../docgen/docgen.service'
 import { createNotification } from '../notifications/notifications.service'
 import type { DocumentationPipelineJob } from '../pipeline/pipeline.types'
@@ -11,15 +12,16 @@ import { logger } from '../logger'
 /**
  * Processes a DocumentationPipelineJob in the BullMQ worker.
  *
- * Workflow (Phase 3 + Phase 4):
+ * Workflow:
  * 1. Validate payload & fetch repository token
  * 2. Update stage = clone, status = running
  * 3. Checkout repo into isolated workspace
  * 4. Update stage = diff, status = running
  * 5. Generate ChangeSet via git diff
- * 6. Update stage = docgen, generate documentation artifacts
- * 7. Update stage = publish, complete pipeline run (status = success)
- * 8. ALWAYS cleanup workspace in finally block
+ * 6. Run Tree-sitter AST analysis & Git diff line matching to detect changed classes/functions/methods
+ * 7. Update stage = docgen, generate documentation artifacts for affected structures
+ * 8. Update stage = publish, complete pipeline run (status = success)
+ * 9. ALWAYS cleanup workspace in finally block
  */
 /**
  * Core implementation for executing a DocumentationPipelineJob (works both via BullMQ worker & in-process fallback).
@@ -89,7 +91,25 @@ export async function executePipelineJobDirectly(
       checkoutResult.afterSha,
     )
 
-    // 6. Phase 4 — Documentation Generation & AI Synthesis
+    // 6. Tree-sitter AST analysis & Changed Structure Detection
+    logger.info({ pipelineRunId: runId }, 'Running Tree-sitter AST analysis & Git diff line matching')
+    const affectedStructures = await detectWorkspaceChangedStructures(
+      checkoutResult.workspaceDir,
+      checkoutResult.beforeSha,
+      checkoutResult.afterSha,
+      changeset,
+    )
+
+    logger.info(
+      {
+        pipelineRunId: runId,
+        changedFiles: changeset.files.length,
+        affectedStructuresCount: affectedStructures.affectedStructures.length,
+      },
+      'Tree-sitter AST analysis complete',
+    )
+
+    // 7. Documentation Generation & AI Synthesis for affected code structures
     await updateStageProgress({ runId, stage: 'docgen', status: 'running' })
 
     await generateAndPersistDocumentation(
@@ -99,6 +119,8 @@ export async function executePipelineJobDirectly(
       data.afterSha,
       checkoutResult.workspaceDir,
       changeset,
+      affectedStructures,
+      data.diagramOptions,
     )
 
     // 7. Mark publish stage running then complete the run

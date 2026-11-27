@@ -1,9 +1,13 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, lazy, Suspense } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { api, getErrorMessage } from '../lib/api'
 import type { Repository } from '../components/RepositoryCard'
-import FileViewerModal from '../components/FileViewerModal'
+
+// Lazy load heavy modals and diagram engines
+const FileViewerModal = lazy(() => import('../components/FileViewerModal'))
+const MermaidRenderer = lazy(() => import('../components/diagrams/MermaidRenderer'))
+const PipelineDiagramSelectorModal = lazy(() => import('../components/diagrams/PipelineDiagramSelectorModal'))
 
 interface LanguageItem {
   name: string
@@ -71,9 +75,9 @@ function getStageBadge(status: PipelineRunItem['status']) {
   switch (status) {
     case 'success': return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
     case 'running': return 'bg-blue-500/10 text-blue-400 border-blue-500/20'
-    case 'queued': return 'bg-slate-500/10 text-slate-400 border-slate-500/20'
+    case 'queued': return 'bg-slate-500/10 text-slate-300 border-slate-500/20'
     case 'retrying': return 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-    case 'failed': return 'bg-red-500/10 text-red-400 border-red-500/20'
+    case 'failed': return 'bg-rose-500/10 text-rose-400 border-rose-500/20'
     default: return 'bg-slate-500/10 text-slate-400 border-slate-500/20'
   }
 }
@@ -107,7 +111,8 @@ function formatBytes(bytes?: number): string {
 
 /**
  * RepositoryDetailPage — /repositories/:id (protected)
- * Displays repository details, interactive directory tree, commits, and language breakdown.
+ * Developer workbench displaying repository details, directory tree, commits,
+ * and versioned architecture documentation with embedded vector Mermaid diagrams.
  */
 export default function RepositoryDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -138,11 +143,22 @@ export default function RepositoryDetailPage() {
   const [loadingDocs, setLoadingDocs] = useState(false)
   const [docsSearchQuery, setDocsSearchQuery] = useState('')
   const [exportingPdf, setExportingPdf] = useState(false)
+  const [exportingDocx, setExportingDocx] = useState(false)
+  const [docViewMode, setDocViewMode] = useState<'rendered' | 'raw'>('rendered')
 
   // Pipeline Runs States
   const [pipelineRuns, setPipelineRuns] = useState<PipelineRunItem[]>([])
   const [loadingPipeline, setLoadingPipeline] = useState(false)
   const [backfillingAll, setBackfillingAll] = useState(false)
+
+  // Diagram Selection & Pipeline Options Modal
+  const [diagramModalOpen, setDiagramModalOpen] = useState(false)
+  const [pendingCommitSha, setPendingCommitSha] = useState<string | undefined>(undefined)
+
+  function openDiagramSelectionModal(commitSha?: string) {
+    setPendingCommitSha(commitSha)
+    setDiagramModalOpen(true)
+  }
 
   // Directory navigation state
   const [currentDir, setCurrentDir] = useState<string>('')
@@ -324,12 +340,19 @@ export default function RepositoryDetailPage() {
     }
   }
 
-  async function handleTriggerPipeline(commitSha?: string) {
+  async function handleTriggerPipeline(
+    commitSha?: string,
+    diagramOptions?: {
+      mode: 'ai_recommended' | 'custom' | 'all_applicable'
+      selectedDiagramTypes: string[]
+    },
+  ) {
     if (!id) return
     setActiveTriggerSha(commitSha || 'header')
     try {
       const res = await api.post<{ success: boolean; message: string }>(`/repositories/${id}/trigger-pipeline`, {
         commitSha,
+        diagramOptions,
       })
       toast.success(res.data.message || 'Pipeline run triggered successfully!')
       setActiveTab('docs')
@@ -359,7 +382,7 @@ export default function RepositoryDetailPage() {
 
       const response = await api.get(endpoint, {
         responseType: 'blob',
-        timeout: 120_000, // 2-minute timeout for PDF generation
+        timeout: 120_000,
       })
 
       const blob = new Blob([response.data], { type: 'application/pdf' })
@@ -383,7 +406,7 @@ export default function RepositoryDetailPage() {
           if (json.error) errMsg = json.error
           else if (json.message) errMsg = json.message
         } catch {
-          // ignore parsing error
+          // ignore
         }
       } else {
         errMsg = getErrorMessage(err, errMsg)
@@ -392,6 +415,89 @@ export default function RepositoryDetailPage() {
     } finally {
       setExportingPdf(false)
     }
+  }
+
+  async function handleExportDocx() {
+    if (!id) return
+    if (docArtifacts.length === 0) {
+      toast.error('No generated documentation available yet. Please click "Run Pipeline & Build Docs" first.')
+      return
+    }
+
+    setExportingDocx(true)
+    const toastId = toast.loading('Generating professional Word (.docx) documentation report with diagrams...')
+    try {
+      const endpoint = selectedVersionId
+        ? `/repositories/${id}/docs/versions/${selectedVersionId}/docx`
+        : `/repositories/${id}/docs/latest/docx`
+
+      const response = await api.get(endpoint, {
+        responseType: 'blob',
+        timeout: 120_000,
+      })
+
+      const blob = new Blob([response.data], {
+        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      })
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      const safeRepoName = (repo?.name || 'repository').replace(/[^a-zA-Z0-9_-]/g, '_')
+      link.setAttribute('download', `${safeRepoName}-documentation.docx`)
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+
+      toast.success('Word (.docx) report exported and downloaded successfully!', { id: toastId })
+    } catch (err: any) {
+      let errMsg = 'Failed to export Word (.docx) documentation report'
+      if (err?.response?.data instanceof Blob) {
+        try {
+          const blobText = await err.response.data.text()
+          const json = JSON.parse(blobText)
+          if (json.error) errMsg = json.error
+          else if (json.message) errMsg = json.message
+        } catch {
+          // ignore
+        }
+      } else {
+        errMsg = getErrorMessage(err, errMsg)
+      }
+      toast.error(errMsg, { id: toastId })
+    } finally {
+      setExportingDocx(false)
+    }
+  }
+
+  function parseDocSegments(content: string): Array<{ type: 'text' | 'mermaid'; content: string }> {
+    const segments: Array<{ type: 'text' | 'mermaid'; content: string }> = []
+    const mermaidRegex = /```mermaid\s*([\s\S]*?)```/gi
+    let lastIndex = 0
+    let match: RegExpExecArray | null
+
+    while ((match = mermaidRegex.exec(content)) !== null) {
+      if (match.index > lastIndex) {
+        segments.push({
+          type: 'text',
+          content: content.slice(lastIndex, match.index),
+        })
+      }
+      segments.push({
+        type: 'mermaid',
+        content: match[1].trim(),
+      })
+      lastIndex = match.index + match[0].length
+    }
+
+    if (lastIndex < content.length) {
+      segments.push({
+        type: 'text',
+        content: content.slice(lastIndex),
+      })
+    }
+
+    return segments.length > 0 ? segments : [{ type: 'text', content }]
   }
 
   if (loading) {
@@ -406,11 +512,15 @@ export default function RepositoryDetailPage() {
     return (
       <div className="max-w-xl mx-auto px-4 py-24 text-center">
         <div className="glass-card p-8">
-          <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-red-500/10 text-red-400 flex items-center justify-center text-xl">
-            ⚠️
+          <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center justify-center">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="12" />
+              <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
           </div>
           <h2 className="text-xl font-bold text-slate-100 mb-2">Repository Not Found</h2>
-          <p className="text-slate-400 text-sm mb-6">
+          <p className="text-slate-400 text-sm mb-6 leading-relaxed">
             The requested repository could not be found or you do not have permission to view it.
           </p>
           <Link to="/repositories" className="btn-primary">
@@ -445,44 +555,61 @@ export default function RepositoryDetailPage() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 animate-slide-up">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 animate-slide-up space-y-6">
       {/* Breadcrumb Header */}
-      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-slate-500 mb-8">
-        <Link to="/repositories" className="hover:text-slate-300 transition-colors">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-slate-400">
+        <Link to="/repositories" className="hover:text-slate-200 transition-colors">
           Repositories
         </Link>
-        <span>/</span>
-        <span className="text-slate-300">{repo.full_name}</span>
+        <span className="text-slate-600">/</span>
+        <span className="text-slate-200 font-medium">{repo.full_name}</span>
       </nav>
 
       {/* Main Header */}
-      <div className="flex items-start justify-between gap-4 mb-8">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-white/[0.08]">
         <div>
-          <div className="flex items-center gap-3 mb-2">
-            <h1 className="text-3xl font-extrabold text-slate-100">{repo.full_name}</h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+              {repo.full_name}
+            </h1>
             <span
-              className={`text-xs font-medium px-2.5 py-0.5 rounded-full border ${
+              className={`text-[10px] font-mono font-medium px-2 py-0.5 rounded-full border ${
                 repo.is_private
-                  ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                  ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                  : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
               }`}
             >
               {repo.is_private ? 'Private' : 'Public'}
             </span>
           </div>
           {repo.description && (
-            <p className="text-slate-400 max-w-xl text-sm leading-relaxed">{repo.description}</p>
+            <p className="text-sm text-slate-400 mt-1 max-w-2xl leading-relaxed">
+              {repo.description}
+            </p>
           )}
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
             disabled={isRunningAny}
-            onClick={() => { void handleTriggerPipeline() }}
-            className="btn-primary !py-2 !px-4 !text-sm flex items-center gap-1.5 disabled:opacity-50"
+            onClick={() => openDiagramSelectionModal()}
+            className="btn-primary"
           >
-            <span className={activeTriggerSha === 'header' ? 'animate-spin inline-block' : ''}>⚡</span>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={activeTriggerSha === 'header' ? 'animate-spin' : ''}
+              aria-hidden="true"
+            >
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+            </svg>
             {activeTriggerSha === 'header' ? 'Running Pipeline…' : 'Run Pipeline & Build Docs'}
           </button>
 
@@ -490,9 +617,22 @@ export default function RepositoryDetailPage() {
             type="button"
             disabled={refreshing}
             onClick={() => { void handleRefresh() }}
-            className="btn-secondary !py-2 !px-4 !text-sm flex items-center gap-1.5 disabled:opacity-50"
+            className="btn-secondary"
           >
-            <span className={refreshing ? 'animate-spin inline-block' : ''}>↻</span>
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={refreshing ? 'animate-spin' : ''}
+              aria-hidden="true"
+            >
+              <path d="M14 8A6 6 0 1 1 8 2M14 2V8H8" />
+            </svg>
             {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
 
@@ -502,21 +642,21 @@ export default function RepositoryDetailPage() {
               id="repo-github-link"
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-secondary !py-2 !px-4 !text-sm"
+              className="btn-secondary"
             >
-              View on GitHub ↗
+              <span>GitHub</span>
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 12L12 4M12 4H6M12 4V10" />
+              </svg>
             </a>
           )}
+
           <button
             id="repo-disconnect"
             type="button"
             disabled={deleting}
             onClick={() => { void handleDelete() }}
-            className="px-4 py-2 rounded-xl text-sm font-semibold
-                       border border-red-500/20 text-red-400
-                       hover:bg-red-500/10 hover:border-red-500/40
-                       disabled:opacity-50 disabled:cursor-not-allowed
-                       transition-all duration-200"
+            className="btn-danger"
           >
             {deleting ? 'Disconnecting…' : 'Disconnect'}
           </button>
@@ -524,22 +664,22 @@ export default function RepositoryDetailPage() {
       </div>
 
       {/* Metadata Overview Grid */}
-      <div className="glass-card p-6 grid grid-cols-2 md:grid-cols-4 gap-6 mb-8">
+      <div className="glass-card p-5 grid grid-cols-2 md:grid-cols-4 gap-4">
         <div>
-          <p className="text-xs text-slate-500 uppercase tracking-wider mb-1">Owner</p>
+          <p className="text-[11px] text-slate-400 uppercase tracking-wider mb-1 font-semibold">Owner</p>
           <p className="text-sm font-medium text-slate-200">{repo.owner}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-500 uppercase tracking-wider mb-1">Default Branch</p>
+          <p className="text-[11px] text-slate-400 uppercase tracking-wider mb-1 font-semibold">Default Branch</p>
           <p className="text-sm font-medium text-slate-200 font-mono">{repo.default_branch}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-500 uppercase tracking-wider mb-1">Primary Language</p>
+          <p className="text-[11px] text-slate-400 uppercase tracking-wider mb-1 font-semibold">Primary Language</p>
           <p className="text-sm font-medium text-slate-200">{repo.language ?? '—'}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-500 uppercase tracking-wider mb-1">Connected On</p>
-          <p className="text-sm font-medium text-slate-200">
+          <p className="text-[11px] text-slate-400 uppercase tracking-wider mb-1 font-semibold">Connected On</p>
+          <p className="text-sm font-medium text-slate-200 font-mono text-xs">
             {new Date(repo.created_at).toLocaleDateString()}
           </p>
         </div>
@@ -547,13 +687,13 @@ export default function RepositoryDetailPage() {
 
       {/* Language Breakdown Bar */}
       {languages.length > 0 && (
-        <div className="glass-card p-6 mb-8">
+        <div className="glass-card p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-slate-300">Languages Breakdown</h2>
-            <span className="text-xs text-slate-500">{(totalLangBytes / 1024).toFixed(0)} KB total</span>
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Languages Breakdown</h2>
+            <span className="text-xs text-slate-400 font-mono">{(totalLangBytes / 1024).toFixed(0)} KB total</span>
           </div>
 
-          <div className="w-full h-3 rounded-full overflow-hidden flex bg-slate-800 mb-4">
+          <div className="w-full h-2 rounded-full overflow-hidden flex bg-surface-subtle mb-3.5 border border-white/5">
             {languages.map((lang) => (
               <div
                 key={lang.name}
@@ -568,11 +708,11 @@ export default function RepositoryDetailPage() {
             {languages.map((lang) => (
               <div key={lang.name} className="flex items-center gap-1.5">
                 <span
-                  className="w-2.5 h-2.5 rounded-full inline-block"
+                  className="w-2 h-2 rounded-full inline-block"
                   style={{ backgroundColor: getLangColor(lang.name) }}
                 />
                 <span className="font-medium text-slate-200">{lang.name}</span>
-                <span className="text-slate-500">{lang.percentage}%</span>
+                <span className="text-slate-400 font-mono text-[11px]">{lang.percentage}%</span>
               </div>
             ))}
           </div>
@@ -580,65 +720,106 @@ export default function RepositoryDetailPage() {
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex border-b border-white/10 mb-6">
+      <div className="flex border-b border-white/[0.08] gap-1 overflow-x-auto scrollbar-hide">
         <button
           type="button"
           onClick={() => handleTabChange('tree')}
-          className={`px-5 py-3 text-sm font-semibold border-b-2 transition-colors duration-150 flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 flex items-center gap-2 shrink-0 ${
             activeTab === 'tree'
-              ? 'border-brand-500 text-brand-300'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
+              ? 'border-brand-500 text-white'
+              : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-white/10'
           }`}
         >
-          <span>📁</span> Files & Folders ({tree.length})
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+          </svg>
+          <span>Files & Explorer</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/[0.04] text-slate-400 border border-white/5">
+            {tree.length}
+          </span>
         </button>
+
         <button
           type="button"
           onClick={() => handleTabChange('commits')}
-          className={`px-5 py-3 text-sm font-semibold border-b-2 transition-colors duration-150 flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 flex items-center gap-2 shrink-0 ${
             activeTab === 'commits'
-              ? 'border-brand-500 text-brand-300'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
+              ? 'border-brand-500 text-white'
+              : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-white/10'
           }`}
         >
-          <span>📜</span> Recent Commits ({commits.length})
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <line x1="1.05" y1="12" x2="7" y2="12" />
+            <line x1="17.01" y1="12" x2="22.96" y2="12" />
+          </svg>
+          <span>Commits</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/[0.04] text-slate-400 border border-white/5">
+            {commits.length}
+          </span>
         </button>
+
         <button
           type="button"
           onClick={() => handleTabChange('languages')}
-          className={`px-5 py-3 text-sm font-semibold border-b-2 transition-colors duration-150 flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 flex items-center gap-2 shrink-0 ${
             activeTab === 'languages'
-              ? 'border-brand-500 text-brand-300'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
+              ? 'border-brand-500 text-white'
+              : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-white/10'
           }`}
         >
-          <span>📊</span> Detailed Languages ({languages.length})
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <line x1="18" y1="20" x2="18" y2="10" />
+            <line x1="12" y1="20" x2="12" y2="4" />
+            <line x1="6" y1="20" x2="6" y2="14" />
+          </svg>
+          <span>Languages</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/[0.04] text-slate-400 border border-white/5">
+            {languages.length}
+          </span>
         </button>
+
         <button
           type="button"
           onClick={() => handleTabChange('docs')}
-          className={`px-5 py-3 text-sm font-semibold border-b-2 transition-colors duration-150 flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 flex items-center gap-2 shrink-0 ${
             activeTab === 'docs'
-              ? 'border-brand-500 text-brand-300'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
+              ? 'border-brand-500 text-white'
+              : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-white/10'
           }`}
         >
-          <span>🧠</span> Generated Docs ({docArtifacts.length})
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+            <line x1="16" y1="13" x2="8" y2="13" />
+            <line x1="16" y1="17" x2="8" y2="17" />
+          </svg>
+          <span>Generated Docs</span>
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-brand-500/20 text-brand-300 border border-brand-500/30">
+            {docArtifacts.length}
+          </span>
         </button>
+
         <button
           type="button"
           onClick={() => handleTabChange('pipeline')}
-          className={`px-5 py-3 text-sm font-semibold border-b-2 transition-colors duration-150 flex items-center gap-2 ${
+          className={`px-4 py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors duration-150 flex items-center gap-2 shrink-0 ${
             activeTab === 'pipeline'
-              ? 'border-brand-500 text-brand-300'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
+              ? 'border-brand-500 text-white'
+              : 'border-transparent text-slate-400 hover:text-slate-200 hover:border-white/10'
           }`}
         >
-          <span>⚙️</span> Pipeline
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polyline points="4 17 10 11 4 5" />
+            <line x1="12" y1="19" x2="20" y2="19" />
+          </svg>
+          <span>Pipeline</span>
           {pipelineRuns.filter((r) => r.status === 'queued' || r.status === 'running').length > 0 && (
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
           )}
-          ({pipelineRuns.length})
+          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-white/[0.04] text-slate-400 border border-white/5">
+            {pipelineRuns.length}
+          </span>
         </button>
       </div>
 
@@ -649,25 +830,31 @@ export default function RepositoryDetailPage() {
         </div>
       ) : activeTab === 'tree' ? (
         /* 📁 Interactive Directory Explorer */
-        <div className="glass-card p-6">
-          <div className="mb-4">
-            <input
-              type="text"
-              placeholder="Filter files by path (e.g. src/App.tsx)…"
-              value={treeSearch}
-              onChange={(e) => setTreeSearch(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-xl bg-slate-900/60 border border-white/10
-                         text-sm text-slate-200 placeholder-slate-500
-                         focus:outline-none focus:ring-2 focus:ring-brand-400"
-            />
+        <div className="glass-card p-5 sm:p-6 space-y-4">
+          <div>
+            <div className="relative">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8" />
+                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                </svg>
+              </div>
+              <input
+                type="text"
+                placeholder="Filter files by path (e.g. src/App.tsx)…"
+                value={treeSearch}
+                onChange={(e) => setTreeSearch(e.target.value)}
+                className="input-clean w-full pl-9"
+              />
+            </div>
           </div>
 
           {!isSearching && (
-            <div className="flex items-center gap-1.5 text-xs text-slate-400 bg-slate-900/40 px-4 py-2.5 rounded-xl mb-4 border border-white/5 font-mono">
+            <div className="flex items-center gap-1.5 text-xs text-slate-400 bg-surface-subtle px-3 py-2 rounded-lg border border-white/[0.06] font-mono">
               <button
                 type="button"
                 onClick={() => setCurrentDir('')}
-                className="hover:text-brand-300 transition-colors font-bold text-slate-300"
+                className="hover:text-brand-300 transition-colors font-semibold text-slate-200"
               >
                 root
               </button>
@@ -680,7 +867,7 @@ export default function RepositoryDetailPage() {
                       type="button"
                       onClick={() => setCurrentDir(fullPrefix)}
                       className={`hover:text-brand-300 transition-colors ${
-                        index === dirParts.length - 1 ? 'font-bold text-brand-400' : 'text-slate-300'
+                        index === dirParts.length - 1 ? 'font-semibold text-brand-400' : 'text-slate-300'
                       }`}
                     >
                       {part}
@@ -692,18 +879,20 @@ export default function RepositoryDetailPage() {
           )}
 
           {currentDirectoryItems.length === 0 ? (
-            <div className="py-12 text-center text-slate-500 text-sm">
+            <div className="py-12 text-center text-slate-400 text-xs">
               {tree.length === 0 ? 'No files found in repository.' : 'Directory is empty.'}
             </div>
           ) : (
-            <div className="divide-y divide-white/5 font-mono text-xs max-h-[550px] overflow-y-auto scrollbar-hide">
+            <div className="divide-y divide-white/[0.04] font-mono text-xs max-h-[550px] overflow-y-auto scrollbar-hide">
               {!isSearching && currentDir && (
                 <button
                   type="button"
                   onClick={navigateUp}
-                  className="w-full py-2.5 px-3 hover:bg-white/5 rounded-lg flex items-center gap-2.5 text-slate-400 hover:text-brand-300 transition-colors text-left font-bold"
+                  className="w-full py-2.5 px-3 hover:bg-white/[0.03] rounded-lg flex items-center gap-2.5 text-slate-400 hover:text-brand-300 transition-colors text-left font-semibold"
                 >
-                  <span className="text-base">📁</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                  </svg>
                   <span>.. (Parent Directory)</span>
                 </button>
               )}
@@ -725,16 +914,23 @@ export default function RepositoryDetailPage() {
                         setSelectedFilePath(item.path)
                       }
                     }}
-                    className="py-2.5 px-3 hover:bg-white/5 rounded-lg flex items-center justify-between group transition-colors cursor-pointer"
+                    className="py-2.5 px-3 hover:bg-white/[0.03] rounded-lg flex items-center justify-between group transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5 truncate">
-                      <span className="text-base">
-                        {item.type === 'tree' ? '📁' : '📄'}
-                      </span>
+                      {item.type === 'tree' ? (
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="text-brand-400 shrink-0" aria-hidden="true">
+                          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                        </svg>
+                      ) : (
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="text-slate-400 shrink-0" aria-hidden="true">
+                          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                          <polyline points="14 2 14 8 20 8" />
+                        </svg>
+                      )}
                       <span
                         className={`truncate ${
                           item.type === 'tree'
-                            ? 'font-bold text-brand-300 group-hover:text-brand-200'
+                            ? 'font-semibold text-brand-300 group-hover:text-brand-200'
                             : 'text-slate-300 group-hover:text-white'
                         }`}
                       >
@@ -742,11 +938,11 @@ export default function RepositoryDetailPage() {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-4 shrink-0 text-slate-500 text-[11px]">
+                    <div className="flex items-center gap-4 shrink-0 text-slate-400 text-[11px]">
                       {item.type === 'blob' && item.size !== undefined && (
                         <span>{formatBytes(item.size)}</span>
                       )}
-                      <span className="font-mono text-slate-600">{item.sha.slice(0, 7)}</span>
+                      <span className="font-mono text-slate-500">{item.sha.slice(0, 7)}</span>
                     </div>
                   </div>
                 )
@@ -756,36 +952,38 @@ export default function RepositoryDetailPage() {
         </div>
       ) : activeTab === 'commits' ? (
         /* 📜 Commit History View */
-        <div className="glass-card p-6">
+        <div className="glass-card p-5 sm:p-6">
           {commits.length === 0 ? (
-            <div className="py-12 text-center text-slate-500 text-sm">
+            <div className="py-12 text-center text-slate-400 text-xs">
               No commit history available.
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {commits.map((c) => (
                 <div
                   key={c.sha}
-                  className="p-4 rounded-xl border border-white/8 hover:bg-white/5 transition-colors flex items-start justify-between gap-4"
+                  className="p-4 rounded-xl border border-white/[0.06] bg-surface-subtle hover:bg-surface-card hover:border-white/10 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     {c.author?.avatar_url ? (
                       <img
                         src={c.author.avatar_url}
                         alt={c.commit.author.name}
-                        className="w-8 h-8 rounded-full shrink-0 ring-1 ring-brand-500/30"
+                        width={28}
+                        height={28}
+                        className="w-7 h-7 rounded-full shrink-0 ring-1 ring-white/10 aspect-square object-cover"
                       />
                     ) : (
-                      <div className="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center font-bold text-xs shrink-0">
+                      <div className="w-7 h-7 rounded-full bg-surface-subtle border border-white/10 flex items-center justify-center font-bold text-xs text-slate-300 shrink-0">
                         {c.commit.author.name[0]}
                       </div>
                     )}
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-200 line-clamp-1">
+                      <p className="text-xs sm:text-sm font-semibold text-slate-100 line-clamp-1">
                         {c.commit.message}
                       </p>
-                      <p className="text-xs text-slate-400 mt-1">
-                        <span className="font-medium text-slate-300">{c.commit.author.name}</span>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        <span className="text-slate-300 font-medium">{c.commit.author.name}</span>
                         {' committed '}
                         <span>
                           {new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(
@@ -797,26 +995,35 @@ export default function RepositoryDetailPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 sm:self-center">
                     <button
                       type="button"
                       disabled={isRunningAny}
-                      onClick={() => { void handleTriggerPipeline(c.sha) }}
-                      className="px-2.5 py-1 rounded-md bg-brand-500/10 hover:bg-brand-500/20
-                                 font-sans text-xs text-brand-300 border border-brand-500/30
-                                 transition-colors flex items-center gap-1 disabled:opacity-50 font-medium"
+                      onClick={() => openDiagramSelectionModal(c.sha)}
+                      className="btn-primary text-xs !py-1 !px-2.5"
                       title="Run pipeline and generate docs for this committed push"
                     >
-                      <span className={activeTriggerSha === c.sha ? 'animate-spin inline-block' : ''}>⚡</span>
+                      <svg
+                        width="12"
+                        height="12"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.75"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className={activeTriggerSha === c.sha ? 'animate-spin' : ''}
+                        aria-hidden="true"
+                      >
+                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                      </svg>
                       {activeTriggerSha === c.sha ? 'Building…' : 'Build Docs'}
                     </button>
                     <a
                       href={c.html_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10
-                                 font-mono text-xs text-brand-400 border border-brand-500/20
-                                 transition-colors"
+                      className="btn-secondary text-xs !py-1 !px-2.5 font-mono"
                     >
                       {c.sha.slice(0, 7)} ↗
                     </a>
@@ -830,9 +1037,9 @@ export default function RepositoryDetailPage() {
         /* 🧠 Generated Documentation View */
         <div className="space-y-6">
           {docVersions.length > 0 && (
-            <div className="flex items-center justify-between glass-card p-4">
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-slate-400 font-medium">Documentation Version:</span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 glass-card p-4">
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs text-slate-400 font-medium">Version:</span>
                 <select
                   value={selectedVersionId ?? ''}
                   onChange={(e) => {
@@ -853,32 +1060,92 @@ export default function RepositoryDetailPage() {
                         .finally(() => setLoadingDocs(false))
                     }
                   }}
-                  className="bg-slate-800 text-slate-200 text-xs rounded-lg px-3 py-1.5 border border-white/10 focus:outline-none focus:border-brand-500 font-mono"
+                  className="bg-surface-subtle text-slate-200 text-xs rounded-lg px-3 py-1.5 border border-white/10 focus:outline-none focus:border-brand-500 font-mono"
                 >
                   {docVersions.map((v) => (
                     <option key={v.id} value={v.id}>
-                      Version {v.version_number} (sha: {v.commit_sha.slice(0, 7)}) — {new Date(v.created_at || v.published_at).toLocaleDateString()}
+                      v{v.version_number} ({v.commit_sha.slice(0, 7)}) — {new Date(v.created_at || v.published_at).toLocaleDateString()}
                     </option>
                   ))}
                 </select>
               </div>
-              <div className="flex items-center gap-2">
+
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={exportingPdf}
                   onClick={() => { void handleExportPdf() }}
-                  className="btn-primary text-xs py-1.5 px-3 flex items-center gap-1.5 disabled:opacity-50"
+                  className="btn-primary text-xs !py-1.5 !px-3"
                   title="Export complete documentation snapshot as professional PDF"
                 >
-                  <span className={exportingPdf ? 'animate-spin inline-block' : ''}>📄</span>
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={exportingPdf ? 'animate-spin' : ''}
+                    aria-hidden="true"
+                  >
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
                   {exportingPdf ? 'Exporting PDF…' : 'Export PDF'}
                 </button>
+
+                <button
+                  type="button"
+                  disabled={exportingDocx}
+                  onClick={() => { void handleExportDocx() }}
+                  className="btn-secondary text-xs !py-1.5 !px-3"
+                  title="Export complete documentation snapshot with diagrams as professional Word (.docx)"
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={exportingDocx ? 'animate-spin' : ''}
+                    aria-hidden="true"
+                  >
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <line x1="16" y1="13" x2="8" y2="13" />
+                  </svg>
+                  {exportingDocx ? 'Exporting Word…' : 'Export Word (.docx)'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isRunningAny}
+                  onClick={() => openDiagramSelectionModal()}
+                  className="btn-secondary text-xs !py-1.5 !px-3"
+                  title="Configure diagram options or rerun documentation build with custom diagram choices"
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                  Diagram Settings & Rerun
+                </button>
+
                 <button
                   type="button"
                   onClick={() => loadTabData('docs', true)}
-                  className="btn-secondary text-xs py-1.5 px-3"
+                  className="btn-secondary text-xs !py-1.5 !px-3"
+                  aria-label="Refresh generated documentation"
                 >
-                  🔄 Refresh
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M14 8A6 6 0 1 1 8 2M14 2V8H8" />
+                  </svg>
+                  Refresh
                 </button>
               </div>
             </div>
@@ -890,29 +1157,36 @@ export default function RepositoryDetailPage() {
             </div>
           ) : docArtifacts.length === 0 ? (
             <div className="glass-card p-12 text-center">
-              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-brand-500/10 text-brand-400 flex items-center justify-center text-xl">
-                🧠
+              <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-brand-500/10 border border-brand-500/20 text-brand-400 flex items-center justify-center">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <polyline points="14 2 14 8 20 8" />
+                  <line x1="16" y1="13" x2="8" y2="13" />
+                  <line x1="16" y1="17" x2="8" y2="17" />
+                </svg>
               </div>
-              <h3 className="text-base font-semibold text-slate-200 mb-1">No Generated Documentation Yet</h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto mb-6">
-                Push code to this repository to automatically trigger Phase 3 change detection & Phase 4 documentation generation.
+              <h3 className="text-base font-semibold text-slate-100 mb-1">No Generated Documentation Yet</h3>
+              <p className="text-xs text-slate-400 max-w-md mx-auto mb-6 leading-relaxed">
+                Trigger a documentation build to execute Tree-sitter AST analysis, diagram generation, and markdown artifact compilation.
               </p>
               <div className="flex items-center justify-center gap-3">
                 <button
                   type="button"
                   disabled={isRunningAny}
-                  onClick={() => { void handleTriggerPipeline() }}
-                  className="btn-primary text-xs inline-flex items-center gap-1.5"
+                  onClick={() => openDiagramSelectionModal()}
+                  className="btn-primary"
                 >
-                  <span className={activeTriggerSha === 'header' ? 'animate-spin inline-block' : ''}>⚡</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                  </svg>
                   {activeTriggerSha === 'header' ? 'Running Pipeline…' : 'Run Pipeline & Generate Docs'}
                 </button>
                 <button
                   type="button"
                   onClick={() => loadTabData('docs', true)}
-                  className="btn-secondary text-xs inline-flex items-center gap-1.5"
+                  className="btn-secondary"
                 >
-                  🔄 Refresh Docs
+                  Refresh Docs
                 </button>
               </div>
             </div>
@@ -922,70 +1196,85 @@ export default function RepositoryDetailPage() {
               <div className="lg:col-span-1 space-y-2">
                 <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 px-1 flex items-center justify-between">
                   <span>Generated Artifacts</span>
-                  <span className="px-2 py-0.5 rounded-full bg-brand-500/20 text-brand-300 font-mono text-[10px]">
+                  <span className="px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-300 font-mono text-[10px] border border-brand-500/20">
                     {docArtifacts.length}
                   </span>
                 </h3>
 
                 {/* Instant Search Bar */}
-                <div className="mb-3">
+                <div className="mb-3 relative">
+                  <div className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                  </div>
                   <input
                     type="text"
-                    placeholder="🔍 Filter artifacts..."
+                    placeholder="Filter artifacts…"
                     value={docsSearchQuery}
                     onChange={(e) => setDocsSearchQuery(e.target.value)}
-                    className="w-full bg-slate-900 text-slate-200 text-xs rounded-xl px-3 py-2 border border-slate-700/60 focus:outline-none focus:border-brand-500 font-mono"
+                    className="input-clean w-full pl-8 !py-1.5 text-xs font-mono"
                   />
                 </div>
 
-                {docArtifacts
-                  .filter((art) => {
-                    if (!docsSearchQuery.trim()) return true
-                    const q = docsSearchQuery.toLowerCase()
-                    return (
-                      art.title.toLowerCase().includes(q) ||
-                      art.file_path.toLowerCase().includes(q) ||
-                      art.doc_type.toLowerCase().includes(q)
-                    )
-                  })
-                  .map((art) => {
-                    const badgeColor =
-                      art.file_path === 'docs/quality.md'
-                        ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30'
-                        : art.doc_type === 'readme'
-                        ? 'bg-blue-500/20 text-blue-300 border-blue-500/30'
-                        : art.doc_type === 'architecture'
-                        ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
-                        : art.doc_type === 'api'
-                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                        : art.doc_type === 'database'
-                        ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                        : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                <div className="space-y-1.5">
+                  {docArtifacts
+                    .filter((art) => {
+                      if (!docsSearchQuery.trim()) return true
+                      const q = docsSearchQuery.toLowerCase()
+                      return (
+                        art.title.toLowerCase().includes(q) ||
+                        art.file_path.toLowerCase().includes(q) ||
+                        art.doc_type.toLowerCase().includes(q)
+                      )
+                    })
+                    .map((art) => {
+                      const effectiveType =
+                        art.doc_type === 'architecture' || art.file_path.includes('architecture')
+                          ? 'architecture'
+                          : art.doc_type === 'database' || art.file_path.includes('database')
+                          ? 'database'
+                          : art.doc_type
 
-                    return (
-                      <button
-                        key={art.id}
-                        type="button"
-                        onClick={() => setSelectedArtifactId(art.id)}
-                        className={`w-full text-left p-3 rounded-xl border text-xs transition-all ${
-                          selectedArtifactId === art.id
-                            ? 'bg-brand-500/10 border-brand-500/50 text-slate-100 font-medium shadow-sm ring-1 ring-brand-500/30'
-                            : 'glass-card border-white/5 text-slate-400 hover:text-slate-200 hover:border-white/10'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between mb-1.5">
-                          <span className={`font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border ${badgeColor}`}>
-                            {art.doc_type}
-                          </span>
-                          {art.model_used && (
-                            <span className="text-[10px] text-slate-500 truncate max-w-[100px]">{art.model_used}</span>
-                          )}
-                        </div>
-                        <p className="font-medium truncate text-slate-200">{art.title || art.file_path}</p>
-                        <p className="text-[10px] text-slate-500 truncate mt-0.5 font-mono">{art.file_path}</p>
-                      </button>
-                    )
-                  })}
+                      const badgeColor =
+                        art.file_path === 'docs/quality.md'
+                          ? 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20'
+                          : effectiveType === 'readme'
+                          ? 'bg-blue-500/10 text-blue-300 border-blue-500/20'
+                          : effectiveType === 'architecture'
+                          ? 'bg-purple-500/10 text-purple-300 border-purple-500/20'
+                          : effectiveType === 'api'
+                          ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                          : effectiveType === 'database'
+                          ? 'bg-rose-500/10 text-rose-300 border-rose-500/20'
+                          : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+
+                      return (
+                        <button
+                          key={art.id}
+                          type="button"
+                          onClick={() => setSelectedArtifactId(art.id)}
+                          className={`w-full text-left p-3 rounded-xl border text-xs transition-all ${
+                            selectedArtifactId === art.id
+                              ? 'bg-brand-500/10 border-brand-500/40 text-slate-100 font-medium shadow-subtle'
+                              : 'bg-surface-card border-white/[0.06] text-slate-400 hover:text-slate-200 hover:border-white/10'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className={`font-mono text-[9px] uppercase tracking-wider px-1.5 py-0.2 rounded border ${badgeColor}`}>
+                              {effectiveType}
+                            </span>
+                            {art.model_used && (
+                              <span className="text-[10px] text-slate-400 truncate max-w-[100px] font-mono">{art.model_used}</span>
+                            )}
+                          </div>
+                          <p className="font-semibold truncate text-slate-200">{art.title || art.file_path}</p>
+                          <p className="text-[10px] text-slate-400 truncate mt-0.5 font-mono">{art.file_path}</p>
+                        </button>
+                      )
+                    })}
+                </div>
               </div>
 
               {/* Artifact Viewer */}
@@ -994,55 +1283,117 @@ export default function RepositoryDetailPage() {
                   const selectedDoc = docArtifacts.find((d) => d.id === selectedArtifactId) ?? docArtifacts[0]
                   if (!selectedDoc) return null
 
+                  const effectiveDocType =
+                    selectedDoc.doc_type === 'architecture' || selectedDoc.file_path.includes('architecture')
+                      ? 'architecture'
+                      : selectedDoc.doc_type === 'database' || selectedDoc.file_path.includes('database')
+                      ? 'database'
+                      : selectedDoc.doc_type
+
                   const badgeColor =
-                    selectedDoc.doc_type === 'readme'
-                      ? 'bg-blue-500/20 text-blue-300 border-blue-500/30'
-                      : selectedDoc.doc_type === 'architecture'
-                      ? 'bg-purple-500/20 text-purple-300 border-purple-500/30'
-                      : selectedDoc.doc_type === 'api'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                      : selectedDoc.doc_type === 'database'
-                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                      : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                    effectiveDocType === 'readme'
+                      ? 'bg-blue-500/10 text-blue-300 border-blue-500/20'
+                      : effectiveDocType === 'architecture'
+                      ? 'bg-purple-500/10 text-purple-300 border-purple-500/20'
+                      : effectiveDocType === 'api'
+                      ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                      : effectiveDocType === 'database'
+                      ? 'bg-rose-500/10 text-rose-300 border-rose-500/20'
+                      : 'bg-amber-500/10 text-amber-300 border-amber-500/20'
 
                   return (
-                    <div className="glass-card p-6 border border-white/10">
-                      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 mb-4 border-b border-white/10">
+                    <div className="glass-card p-5 sm:p-6 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
                         <div>
-                          <div className="flex items-center gap-2 mb-1">
-                            <span className={`text-xs font-semibold px-2.5 py-0.5 rounded border uppercase font-mono ${badgeColor}`}>
-                              {selectedDoc.doc_type}
+                          <div className="flex items-center gap-2 mb-1.5">
+                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded border uppercase font-mono ${badgeColor}`}>
+                              {effectiveDocType}
                             </span>
                             <span className="text-xs text-slate-400 font-mono">{selectedDoc.file_path}</span>
                           </div>
                           <h2 className="text-lg font-bold text-slate-100">{selectedDoc.title}</h2>
                         </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={exportingPdf}
-                            onClick={() => { void handleExportPdf() }}
-                            className="btn-primary text-xs py-1.5 px-3 flex items-center gap-1.5 disabled:opacity-50"
-                          >
-                            <span className={exportingPdf ? 'animate-spin inline-block' : ''}>📄</span>
-                            {exportingPdf ? 'Exporting PDF…' : 'Export PDF'}
-                          </button>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="inline-flex items-center gap-1 bg-surface-subtle p-0.5 rounded-lg border border-white/10">
+                            <button
+                              type="button"
+                              onClick={() => setDocViewMode('rendered')}
+                              className={`px-2.5 py-1 text-xs rounded-md font-medium transition-all ${
+                                docViewMode === 'rendered'
+                                  ? 'bg-brand-600 text-white shadow-subtle'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Rendered
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDocViewMode('raw')}
+                              className={`px-2.5 py-1 text-xs rounded-md font-medium transition-all ${
+                                docViewMode === 'raw'
+                                  ? 'bg-brand-600 text-white shadow-subtle'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Markdown
+                            </button>
+                          </div>
+
                           <button
                             type="button"
                             onClick={() => {
                               navigator.clipboard.writeText(selectedDoc.content)
                               toast.success('Document copied to clipboard!')
                             }}
-                            className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5"
+                            className="btn-secondary text-xs !py-1.5 !px-2.5"
                           >
-                            <span>📋</span> Copy Content
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                            </svg>
+                            Copy Content
                           </button>
                         </div>
                       </div>
 
-                      <div className="bg-slate-950 p-5 rounded-lg border border-slate-800 font-mono text-xs text-slate-200 overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-[650px] overflow-y-auto">
-                        {selectedDoc.content}
-                      </div>
+                      {docViewMode === 'rendered' ? (
+                        <div className="bg-surface-subtle p-5 sm:p-6 rounded-xl border border-white/[0.06] text-xs sm:text-sm text-slate-200 leading-relaxed max-h-[750px] overflow-y-auto space-y-4">
+                          {parseDocSegments(selectedDoc.content).map((segment, idx) => {
+                            if (segment.type === 'mermaid') {
+                              return (
+                                <div key={idx} className="my-6 p-4 rounded-xl border border-white/10 bg-surface-card shadow-subtle">
+                                  <div className="flex items-center justify-between pb-2 mb-3 border-b border-white/[0.06]">
+                                    <div className="flex items-center gap-2">
+                                      <span className="w-2 h-2 rounded-full bg-brand-400" />
+                                      <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider font-mono">
+                                        Embedded Diagram
+                                      </span>
+                                    </div>
+                                    <span className="text-[10px] text-slate-400 font-mono">Mermaid Engine</span>
+                                  </div>
+                                  <Suspense fallback={
+                                    <div className="h-48 flex items-center justify-center text-slate-400 font-mono text-xs">
+                                      Loading diagram engine…
+                                    </div>
+                                  }>
+                                    <MermaidRenderer code={segment.content} />
+                                  </Suspense>
+                                </div>
+                              )
+                            }
+                            return (
+                              <div key={idx} className="whitespace-pre-wrap font-sans text-slate-300 leading-relaxed text-xs sm:text-sm">
+                                {segment.content}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <div className="bg-surface-subtle p-5 rounded-xl border border-white/[0.06] font-mono text-xs text-slate-200 overflow-x-auto whitespace-pre-wrap leading-relaxed max-h-[650px] overflow-y-auto">
+                          {selectedDoc.content}
+                        </div>
+                      )}
                     </div>
                   )
                 })()}
@@ -1052,20 +1403,20 @@ export default function RepositoryDetailPage() {
         </div>
       ) : activeTab === 'languages' ? (
         /* 📊 Languages Table View */
-        <div className="glass-card p-6">
-          <div className="divide-y divide-white/5">
+        <div className="glass-card p-5 sm:p-6">
+          <div className="divide-y divide-white/[0.04]">
             {languages.map((lang) => (
               <div key={lang.name} className="py-3 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <span
-                    className="w-3 h-3 rounded-full"
+                    className="w-2.5 h-2.5 rounded-full"
                     style={{ backgroundColor: getLangColor(lang.name) }}
                   />
-                  <span className="font-medium text-sm text-slate-200">{lang.name}</span>
+                  <span className="font-semibold text-sm text-slate-200">{lang.name}</span>
                 </div>
-                <div className="flex items-center gap-6 text-sm">
-                  <span className="text-slate-400">{formatBytes(lang.bytes)}</span>
-                  <span className="font-bold text-brand-300 w-16 text-right">
+                <div className="flex items-center gap-6 text-xs sm:text-sm">
+                  <span className="text-slate-400 font-mono">{formatBytes(lang.bytes)}</span>
+                  <span className="font-bold text-brand-300 w-16 text-right font-mono">
                     {lang.percentage}%
                   </span>
                 </div>
@@ -1076,12 +1427,12 @@ export default function RepositoryDetailPage() {
       ) : activeTab === 'pipeline' ? (
         /* ⚙️ Pipeline Runs Tab */
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="text-sm font-semibold text-slate-200">Pipeline Run History</h2>
-              <p className="text-xs text-slate-500 mt-0.5">Auto-triggers on every push. Live-polls active runs every 4 seconds.</p>
+              <p className="text-xs text-slate-400 mt-0.5">Triggers on push events. Auto-polls active builds every 4 seconds.</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={isRunningAny || backfillingAll}
@@ -1099,27 +1450,61 @@ export default function RepositoryDetailPage() {
                   setBackfillingAll(false)
                   loadTabData('pipeline', true)
                 }}
-                className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 disabled:opacity-50"
+                className="btn-secondary text-xs !py-1.5 !px-3"
                 title="Generate docs for all recent commits in history"
               >
-                <span className={backfillingAll ? 'animate-spin inline-block' : ''}>📂</span>
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={backfillingAll ? 'animate-spin' : ''}
+                  aria-hidden="true"
+                >
+                  <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                  <polyline points="2 17 12 22 22 17" />
+                  <polyline points="2 12 12 17 22 12" />
+                </svg>
                 {backfillingAll ? 'Queuing…' : 'Backfill All Commits'}
               </button>
+
               <button
                 type="button"
                 disabled={isRunningAny}
                 onClick={() => { void handleTriggerPipeline() }}
-                className="btn-primary text-xs py-1.5 px-3 flex items-center gap-1.5 disabled:opacity-50"
+                className="btn-primary text-xs !py-1.5 !px-3"
               >
-                <span className={activeTriggerSha === 'header' ? 'animate-spin inline-block' : ''}>⚡</span>
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={activeTriggerSha === 'header' ? 'animate-spin' : ''}
+                  aria-hidden="true"
+                >
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                </svg>
                 {activeTriggerSha === 'header' ? 'Running…' : 'Run Pipeline Now'}
               </button>
+
               <button
                 type="button"
                 onClick={() => loadTabData('pipeline', true)}
-                className="btn-secondary text-xs py-1.5 px-3"
+                className="btn-secondary text-xs !py-1.5 !px-3"
+                aria-label="Refresh pipeline history"
               >
-                ↻ Refresh
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M14 8A6 6 0 1 1 8 2M14 2V8H8" />
+                </svg>
+                Refresh
               </button>
             </div>
           </div>
@@ -1130,63 +1515,69 @@ export default function RepositoryDetailPage() {
             </div>
           ) : pipelineRuns.length === 0 ? (
             <div className="glass-card p-12 text-center">
-              <div className="w-12 h-12 mx-auto mb-4 rounded-full bg-brand-500/10 text-brand-400 flex items-center justify-center text-xl">
-                ⚙️
+              <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-brand-500/10 border border-brand-500/20 text-brand-400 flex items-center justify-center">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="4 17 10 11 4 5" />
+                  <line x1="12" y1="19" x2="20" y2="19" />
+                </svg>
               </div>
-              <h3 className="text-base font-semibold text-slate-200 mb-1">No Pipeline Runs Yet</h3>
-              <p className="text-xs text-slate-400 max-w-md mx-auto mb-6">
-                Pipeline runs are created automatically on every GitHub push. You can also trigger one manually.
+              <h3 className="text-base font-semibold text-slate-100 mb-1">No Pipeline Runs Yet</h3>
+              <p className="text-xs text-slate-400 max-w-md mx-auto mb-6 leading-relaxed">
+                Pipeline runs trigger on GitHub push webhooks or can be triggered manually above.
               </p>
               <button
                 type="button"
                 disabled={isRunningAny}
                 onClick={() => { void handleTriggerPipeline() }}
-                className="btn-primary text-xs inline-flex items-center gap-1.5"
+                className="btn-primary"
               >
-                <span>⚡</span> Trigger Pipeline Now
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                </svg>
+                Trigger Pipeline Now
               </button>
             </div>
           ) : (
             <div className="glass-card overflow-hidden">
               <table className="w-full text-xs text-left" aria-label="Pipeline run history">
                 <thead>
-                  <tr className="border-b border-white/8 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                    <th className="px-4 py-3">Commit</th>
-                    <th className="px-4 py-3">Branch</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Stage</th>
-                    <th className="px-4 py-3">Trigger</th>
-                    <th className="px-4 py-3">Duration</th>
-                    <th className="px-4 py-3 text-right">Started</th>
+                  <tr className="border-b border-white/[0.08] text-[11px] font-semibold text-slate-400 uppercase tracking-wider bg-surface-subtle">
+                    <th className="px-4 py-2.5">Commit</th>
+                    <th className="px-4 py-2.5">Branch</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5">Stage</th>
+                    <th className="px-4 py-2.5">Trigger</th>
+                    <th className="px-4 py-2.5">Duration</th>
+                    <th className="px-4 py-2.5 text-right">Started</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/5">
+                <tbody className="divide-y divide-white/[0.04]">
                   {pipelineRuns.map((run) => (
-                    <tr key={run.id} className="hover:bg-white/3 transition-colors">
-                      <td className="px-4 py-3 font-mono font-bold text-brand-400">
+                    <tr key={run.id} className="hover:bg-white/[0.025] transition-colors">
+                      <td className="px-4 py-3 font-mono font-semibold text-brand-300">
                         {run.commit_sha.slice(0, 7)}
                       </td>
                       <td className="px-4 py-3 text-slate-300 font-mono">{run.branch}</td>
                       <td className="px-4 py-3">
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border uppercase ${getStageBadge(run.status)}`}>
+                        <span className={`text-[10px] font-semibold font-mono uppercase px-2 py-0.5 rounded-full border ${getStageBadge(run.status)}`}>
                           {run.status === 'running' ? (
-                            <span className="flex items-center gap-1">
+                            <span className="inline-flex items-center gap-1">
                               <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
                               {run.status}
                             </span>
                           ) : run.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-400 capitalize">{run.current_stage}</td>
+                      <td className="px-4 py-3 text-slate-300 capitalize">{run.current_stage}</td>
                       <td className="px-4 py-3">
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-slate-500 font-mono">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.04] text-slate-400 font-mono border border-white/5">
                           {run.trigger_type}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-500">
+                      <td className="px-4 py-3 text-slate-400 font-mono">
                         {run.duration_ms !== null ? `${(run.duration_ms / 1000).toFixed(1)}s` : '—'}
                       </td>
-                      <td className="px-4 py-3 text-slate-600 text-right font-sans">
+                      <td className="px-4 py-3 text-slate-400 text-right font-mono text-[11px]">
                         {new Date(run.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </td>
                     </tr>
@@ -1198,14 +1589,31 @@ export default function RepositoryDetailPage() {
         </div>
       ) : null}
 
-
       {/* Selected File Viewer Modal */}
       {selectedFilePath && (
-        <FileViewerModal
-          repoId={repo.id}
-          filePath={selectedFilePath}
-          onClose={() => setSelectedFilePath(null)}
-        />
+        <Suspense fallback={null}>
+          <FileViewerModal
+            repoId={repo.id}
+            filePath={selectedFilePath}
+            onClose={() => setSelectedFilePath(null)}
+          />
+        </Suspense>
+      )}
+
+      {/* Pipeline Diagram Selection & Configuration Modal */}
+      {id && diagramModalOpen && (
+        <Suspense fallback={null}>
+          <PipelineDiagramSelectorModal
+            isOpen={diagramModalOpen}
+            onClose={() => setDiagramModalOpen(false)}
+            repositoryId={id}
+            repositoryName={repo?.full_name || repo?.name || 'Repository'}
+            commitSha={pendingCommitSha}
+            onConfirmBuild={async (cSha, diagramOptions) => {
+              await handleTriggerPipeline(cSha, diagramOptions)
+            }}
+          />
+        </Suspense>
       )}
     </div>
   )

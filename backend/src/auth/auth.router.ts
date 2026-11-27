@@ -1,43 +1,48 @@
 import { Router } from 'express'
 import rateLimit from 'express-rate-limit'
-import { startOAuth, handleOAuthCallback, logout, getMe } from './auth.controller'
+import {
+  startOAuth,
+  handleOAuthCallback,
+  login,
+  register,
+  logout,
+  revokeAllSessions,
+  getMe,
+  getSession,
+  refreshSession,
+  touchSession,
+} from './auth.controller'
 import { authenticate } from '../middleware/authenticate'
+import { config } from '../config'
 
 export const authRouter = Router()
 
-/** Rate limiter for OAuth endpoints — 20 requests per 15 minutes per IP */
-const oauthLimiter = rateLimit({
+/** Rate limiter for auth entry endpoints (login, OAuth, register) */
+const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: () => config.isTest,
   message: {
     success: false,
-    message: 'Too many requests. Please try again later.',
+    message: 'Too many authentication attempts. Please try again later.',
     errors: [],
   },
 })
 
-/**
- * @route GET /api/v1/auth/github
- * @desc  Start GitHub OAuth flow
- */
-authRouter.get('/github', oauthLimiter, startOAuth)
+// ── OAuth ──────────────────────────────────────────────────────────────────
+authRouter.get('/github', authLimiter, startOAuth)
+authRouter.get('/github/callback', authLimiter, handleOAuthCallback)
 
-/**
- * @route GET /api/v1/auth/github/callback
- * @desc  GitHub OAuth callback — validates state, issues JWT
- */
-authRouter.get('/github/callback', oauthLimiter, handleOAuthCallback)
+// ── Local / Standard Credentials ───────────────────────────────────────────
+authRouter.post('/login', authLimiter, login)
+authRouter.post('/register', authLimiter, register)
 
-/**
- * @route POST /api/v1/auth/logout
- * @desc  Clear JWT cookie
- */
-authRouter.post('/logout', authenticate, logout)
-
-/**
- * @route GET /api/v1/auth/me
- * @desc  Get current authenticated user
- */
+// ── Session & User Operations (Protected) ──────────────────────────────────
 authRouter.get('/me', authenticate, getMe)
+authRouter.get('/session', authenticate, getSession)
+authRouter.post('/session/refresh', authenticate, refreshSession)
+authRouter.post('/session/touch', authenticate, touchSession)
+authRouter.post('/logout', authenticate, logout)
+authRouter.post('/sessions/revoke-all', authenticate, revokeAllSessions)

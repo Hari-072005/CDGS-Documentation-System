@@ -1,31 +1,19 @@
 import { type Request, type Response, type NextFunction } from 'express'
+import { config } from '../config'
 import { logger } from '../logger'
 
 /**
- * Standard API error response shape (Phase 2 spec).
- *
- * @example
- * ```json
- * {
- *   "success": false,
- *   "message": "Authentication failed.",
- *   "errors": []
- * }
- * ```
+ * Standard API error response shape.
  */
 export interface ApiErrorResponse {
   success: false
+  code?: string
   message: string
   errors: Array<{ path?: string; message: string }>
 }
 
 /**
  * Standard API success response shape.
- *
- * @example
- * ```json
- * { "success": true, "message": "Repository imported successfully.", "data": {} }
- * ```
  */
 export interface ApiSuccessResponse<T = unknown> {
   success: true
@@ -36,12 +24,6 @@ export interface ApiSuccessResponse<T = unknown> {
 /**
  * Custom error class that carries an HTTP status code.
  * Throw this anywhere in a route handler to trigger the centralized handler.
- *
- * @example
- * ```ts
- * throw new HttpError(404, 'NOT_FOUND', 'Repository not found')
- * throw new HttpError(400, 'VALIDATION_ERROR', 'Invalid input', [{ path: 'name', message: 'required' }])
- * ```
  */
 export class HttpError extends Error {
   constructor(
@@ -58,21 +40,16 @@ export class HttpError extends Error {
 /**
  * Centralized Express error-handling middleware.
  * Must be the last `app.use()` call in app.ts.
- *
- * Handles:
- * - `HttpError` — operational errors with known status codes
- * - Unknown errors — returns 500
- *
- * All errors are returned in the standard Phase 2 response shape:
- * `{ success: false, message, errors }`
  */
 export function errorHandler(
   err: unknown,
   _req: Request,
   res: Response,
-  // Express requires 4 params for error middleware — next is required even if unused
   _next: NextFunction,
 ): void {
+  // Attach error to response so pino-http logs the actual error instead of a synthetic 500 error
+  res.err = err instanceof Error ? err : new Error(String(err))
+
   if (err instanceof HttpError) {
     logger.warn(
       { code: err.code, status: err.statusCode },
@@ -81,6 +58,7 @@ export function errorHandler(
 
     const body: ApiErrorResponse = {
       success: false,
+      code: err.code,
       message: err.message,
       errors: err.errors,
     }
@@ -92,9 +70,14 @@ export function errorHandler(
   // Unexpected / programmer errors
   logger.error({ err }, 'Unhandled error')
 
+  const errorMessage =
+    !config.isProduction && err instanceof Error
+      ? err.message
+      : 'An unexpected error occurred.'
+
   const body: ApiErrorResponse = {
     success: false,
-    message: 'An unexpected error occurred.',
+    message: errorMessage,
     errors: [],
   }
 
