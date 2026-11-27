@@ -5,10 +5,9 @@
 
 [[redirects]]
   from = "/api/*"
-  to = "https://fairly-unfertilising-rank.ngrok-free.dev/api/:splat"
+  to = "https://cdgs-backend.onrender.com/api/:splat"
   status = 200
   force = true
-  headers = { ngrok-skip-browser-warning = "true" }
 
 [[redirects]]
   from = "/*"
