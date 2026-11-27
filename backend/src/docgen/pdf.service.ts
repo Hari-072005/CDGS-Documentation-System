@@ -608,7 +608,17 @@ export async function generateDocumentationPDF(opts: PDFExportOptions): Promise<
     throw new Error(`PDF Generation failed: ${(err as Error).message}`)
   } finally {
     if (browser) {
-      await browser.close()
+      try {
+        const pages = await browser.pages()
+        await Promise.all(pages.map((p) => p.close().catch(() => {})))
+      } catch {
+        // ignore
+      }
+      try {
+        await browser.close()
+      } catch {
+        // ignore
+      }
     }
   }
 }

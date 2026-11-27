@@ -101,7 +101,16 @@ export async function getPuppeteerLaunchArgs(customExecutable?: string) {
       '--disable-setuid-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu',
+      '--disable-software-rasterizer',
       '--no-first-run',
+      '--disable-extensions',
+      '--disable-background-networking',
+      '--disable-default-apps',
+      '--disable-sync',
+      '--disable-translate',
+      '--mute-audio',
+      '--renderer-process-limit=1',
+      '--js-flags=--max-old-space-size=128',
     ],
   }
 }

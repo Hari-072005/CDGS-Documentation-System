@@ -1,21 +1,15 @@
-import puppeteer, { type Browser } from 'puppeteer'
-import fs from 'fs'
-import path from 'path'
 import {
   Document as DocxDocument,
   Packer,
   Paragraph,
   TextRun,
   HeadingLevel,
-  ImageRun,
   Table,
   TableRow,
   TableCell,
   WidthType,
-  AlignmentType,
 } from 'docx'
 import { logger } from '../logger'
-import { getPuppeteerLaunchArgs } from './puppeteerHelper'
 
 export interface DocxDocItem {
   title: string
@@ -33,107 +27,8 @@ export interface DocxExportOptions {
 }
 
 /**
- * Renders a Mermaid diagram into a high-resolution PNG image Buffer using Puppeteer.
- */
-export async function renderMermaidToPngBuffer(mermaidCode: string): Promise<Buffer | null> {
-  let browser: Browser | null = null
-  try {
-    const launchArgs = await getPuppeteerLaunchArgs()
-    browser = await puppeteer.launch(launchArgs)
-
-    const page = await browser.newPage()
-    await page.setViewport({ width: 1400, height: 900, deviceScaleFactor: 2 })
-
-    const possiblePaths = [
-      path.resolve(__dirname, '../assets/mermaid.min.js'),
-      path.resolve(__dirname, '../../src/assets/mermaid.min.js'),
-      path.resolve(process.cwd(), 'src/assets/mermaid.min.js'),
-      path.resolve(process.cwd(), 'backend/src/assets/mermaid.min.js'),
-      path.resolve(process.cwd(), 'node_modules/mermaid/dist/mermaid.min.js'),
-      path.resolve(process.cwd(), 'backend/node_modules/mermaid/dist/mermaid.min.js'),
-      path.resolve(__dirname, '../../node_modules/mermaid/dist/mermaid.min.js'),
-      path.resolve(__dirname, '../../../node_modules/mermaid/dist/mermaid.min.js'),
-      path.resolve(process.cwd(), 'frontend/node_modules/mermaid/dist/mermaid.min.js'),
-      path.resolve(process.cwd(), '../frontend/node_modules/mermaid/dist/mermaid.min.js'),
-    ]
-    const localMermaidPath = possiblePaths.find((p) => fs.existsSync(p))
-
-    const html = `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <style>
-    body {
-      margin: 0;
-      padding: 30px;
-      background: #ffffff;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    .mermaid-container {
-      display: inline-block;
-      padding: 20px;
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-    }
-  </style>
-</head>
-<body>
-  <div class="mermaid-container">
-    <div class="mermaid"></div>
-  </div>
-</body>
-</html>`
-
-    await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 })
-
-    if (localMermaidPath) {
-      await page.addScriptTag({ path: localMermaidPath })
-    } else {
-      await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js' })
-    }
-
-    const rendered = await page.evaluate(async (diagramCode: string) => {
-      const win = window as any
-      if (!win.mermaid) return false
-      win.mermaid.initialize({
-        startOnLoad: false,
-        theme: 'default',
-        securityLevel: 'loose',
-      })
-      const container = document.querySelector('.mermaid')
-      if (!container) return false
-      try {
-        const id = `docx-mermaid-${Date.now()}`
-        const { svg } = await win.mermaid.render(id, diagramCode.trim())
-        container.innerHTML = svg
-        return true
-      } catch {
-        return false
-      }
-    }, mermaidCode)
-
-    if (!rendered) {
-      return null
-    }
-
-    const el = await page.$('.mermaid-container')
-    if (!el) return null
-
-    const screenshotBuffer = await el.screenshot({ type: 'png' })
-    return Buffer.from(screenshotBuffer)
-  } catch (err: any) {
-    logger.warn({ err: err?.message }, 'Failed to render Mermaid diagram to PNG buffer with Puppeteer')
-    return null
-  } finally {
-    if (browser) {
-      await browser.close().catch(() => null)
-    }
-  }
-}
-
-/**
- * Parses markdown content into a list of docx Paragraphs, Tables, and embedded Diagram images.
+ * Parses markdown content into a list of docx Paragraphs, Tables, and formatted code blocks.
+ * Generates purely in Node.js memory with zero headless browser overhead.
  */
 async function parseMarkdownToDocxElements(content: string): Promise<(Paragraph | Table)[]> {
   const elements: (Paragraph | Table)[] = []
@@ -145,60 +40,38 @@ async function parseMarkdownToDocxElements(content: string): Promise<(Paragraph 
   let codeAccumulator: string[] = []
   let tableAccumulator: string[] = []
 
-  async function flushMermaid() {
+  function flushMermaid() {
     if (mermaidAccumulator.length === 0) return
     const code = mermaidAccumulator.join('\n').trim()
     mermaidAccumulator = []
     inMermaidBlock = false
 
-    const pngBuffer = await renderMermaidToPngBuffer(code)
-    if (pngBuffer) {
-      elements.push(
-        new Paragraph({
-          children: [
-            new ImageRun({
-              data: pngBuffer,
-              transformation: {
-                width: 550,
-                height: 320,
-              },
-              type: 'png',
-            }),
-          ],
-          alignment: AlignmentType.CENTER,
-          spacing: { before: 200, after: 100 },
-        }),
-      )
-      elements.push(
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: 'Figure: Verified System Diagram (rendered from repository source)',
-              italics: true,
-              size: 18,
-              color: '64748B',
-            }),
-          ],
-          alignment: AlignmentType.CENTER,
-          spacing: { after: 200 },
-        }),
-      )
-    } else {
-      // Fallback: render formatted code block if image render failed
-      elements.push(
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: code,
-              font: 'Consolas',
-              size: 16,
-              color: '334155',
-            }),
-          ],
-          spacing: { before: 100, after: 100 },
-        }),
-      )
-    }
+    elements.push(
+      new Paragraph({
+        children: [
+          new TextRun({
+            text: '📊 Mermaid Diagram Specification',
+            bold: true,
+            size: 18,
+            color: '4F46E5',
+          }),
+        ],
+        spacing: { before: 150, after: 60 },
+      }),
+    )
+    elements.push(
+      new Paragraph({
+        children: [
+          new TextRun({
+            text: code,
+            font: 'Consolas',
+            size: 16,
+            color: '334155',
+          }),
+        ],
+        spacing: { before: 60, after: 150 },
+      }),
+    )
   }
 
   function flushCode() {
