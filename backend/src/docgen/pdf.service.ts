@@ -470,21 +470,24 @@ export async function generateDocumentationPDF(opts: PDFExportOptions): Promise<
   let browser: Browser | null = null
   try {
     logger.info({ repoFullName, versionNumber }, 'Launching Puppeteer PDF renderer')
-    browser = await puppeteer.launch(getPuppeteerLaunchArgs())
+    const launchArgs = await getPuppeteerLaunchArgs()
+    browser = await puppeteer.launch(launchArgs)
 
     const page = await browser.newPage()
     await page.setContent(fullHtml, { waitUntil: 'domcontentloaded', timeout: 15000 })
 
     // Resolve local Mermaid library path if available, or fallback to CDN
     const possiblePaths = [
+      path.resolve(__dirname, '../assets/mermaid.min.js'),
+      path.resolve(__dirname, '../../src/assets/mermaid.min.js'),
+      path.resolve(process.cwd(), 'src/assets/mermaid.min.js'),
+      path.resolve(process.cwd(), 'backend/src/assets/mermaid.min.js'),
       path.resolve(process.cwd(), 'node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(process.cwd(), 'backend/node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(__dirname, '../../node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(__dirname, '../../../node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(process.cwd(), 'frontend/node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(process.cwd(), '../frontend/node_modules/mermaid/dist/mermaid.min.js'),
-      path.resolve(__dirname, '../../../frontend/node_modules/mermaid/dist/mermaid.min.js'),
-      path.resolve(__dirname, '../../../../frontend/node_modules/mermaid/dist/mermaid.min.js'),
     ]
     const localMermaidPath = possiblePaths.find((p) => fs.existsSync(p))
 
@@ -520,36 +523,43 @@ export async function generateDocumentationPDF(opts: PDFExportOptions): Promise<
 
       const errors: string[] = []
 
-      for (let i = 0; i < mermaidEls.length; i++) {
-        const el = mermaidEls[i] as HTMLElement
-        if (el.querySelector('svg')) {
-          continue
-        }
-
-        let code = ''
-        const base64Code = el.getAttribute('data-code')
-        if (base64Code) {
-          try {
-            code = atob(base64Code)
-          } catch {
-            code = el.textContent || el.innerText || ''
+      // Render all Mermaid diagrams in parallel with a per-diagram timeout for high throughput
+      await Promise.all(
+        Array.from(mermaidEls).map(async (el, i) => {
+          const htmlEl = el as HTMLElement
+          if (htmlEl.querySelector('svg')) {
+            return
           }
-        } else {
-          code = el.textContent || el.innerText || ''
-        }
 
-        try {
-          const id = `rendered-mermaid-${i}-${Date.now()}`
-          const { svg } = await win.mermaid.render(id, code.trim())
-          el.innerHTML = svg
-        } catch (err: any) {
-          const msg = err?.message || 'Syntax error'
-          errors.push(`Diagram ${i + 1}: ${msg}`)
-          el.innerHTML = `<div class="diagram-error" style="color: #ef4444; background: #fee2e2; border: 1px solid #f87171; padding: 12px; border-radius: 6px; font-family: monospace; font-size: 11px;">
-            ⚠️ Diagram rendering failed: ${msg}
-          </div>`
-        }
-      }
+          let code = ''
+          const base64Code = htmlEl.getAttribute('data-code')
+          if (base64Code) {
+            try {
+              code = atob(base64Code)
+            } catch {
+              code = htmlEl.textContent || htmlEl.innerText || ''
+            }
+          } else {
+            code = htmlEl.textContent || htmlEl.innerText || ''
+          }
+
+          try {
+            const id = `rendered-mermaid-${i}-${Date.now()}`
+            const renderPromise = win.mermaid.render(id, code.trim())
+            const timeoutPromise = new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('Mermaid render timeout (3s)')), 3000),
+            )
+            const { svg } = (await Promise.race([renderPromise, timeoutPromise])) as any
+            htmlEl.innerHTML = svg
+          } catch (err: any) {
+            const msg = err?.message || 'Syntax error'
+            errors.push(`Diagram ${i + 1}: ${msg}`)
+            htmlEl.innerHTML = `<div class="diagram-error" style="color: #ef4444; background: #fee2e2; border: 1px solid #f87171; padding: 12px; border-radius: 6px; font-family: monospace; font-size: 11px;">
+              ⚠️ Diagram rendering failed: ${msg}
+            </div>`
+          }
+        }),
+      )
 
       // Ensure proper scaling and sizing for A4 printing
       document.querySelectorAll('.mermaid svg').forEach((svg: Element) => {

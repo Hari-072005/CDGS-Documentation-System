@@ -38,20 +38,23 @@ export interface DocxExportOptions {
 export async function renderMermaidToPngBuffer(mermaidCode: string): Promise<Buffer | null> {
   let browser: Browser | null = null
   try {
-    browser = await puppeteer.launch(getPuppeteerLaunchArgs())
+    const launchArgs = await getPuppeteerLaunchArgs()
+    browser = await puppeteer.launch(launchArgs)
 
     const page = await browser.newPage()
     await page.setViewport({ width: 1400, height: 900, deviceScaleFactor: 2 })
 
     const possiblePaths = [
+      path.resolve(__dirname, '../assets/mermaid.min.js'),
+      path.resolve(__dirname, '../../src/assets/mermaid.min.js'),
+      path.resolve(process.cwd(), 'src/assets/mermaid.min.js'),
+      path.resolve(process.cwd(), 'backend/src/assets/mermaid.min.js'),
       path.resolve(process.cwd(), 'node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(process.cwd(), 'backend/node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(__dirname, '../../node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(__dirname, '../../../node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(process.cwd(), 'frontend/node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(process.cwd(), '../frontend/node_modules/mermaid/dist/mermaid.min.js'),
-      path.resolve(__dirname, '../../../frontend/node_modules/mermaid/dist/mermaid.min.js'),
-      path.resolve(__dirname, '../../../../frontend/node_modules/mermaid/dist/mermaid.min.js'),
     ]
     const localMermaidPath = possiblePaths.find((p) => fs.existsSync(p))
 
