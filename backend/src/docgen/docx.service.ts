@@ -44,6 +44,10 @@ export async function renderMermaidToPngBuffer(mermaidCode: string): Promise<Buf
     await page.setViewport({ width: 1400, height: 900, deviceScaleFactor: 2 })
 
     const possiblePaths = [
+      path.resolve(process.cwd(), 'node_modules/mermaid/dist/mermaid.min.js'),
+      path.resolve(process.cwd(), 'backend/node_modules/mermaid/dist/mermaid.min.js'),
+      path.resolve(__dirname, '../../node_modules/mermaid/dist/mermaid.min.js'),
+      path.resolve(__dirname, '../../../node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(process.cwd(), 'frontend/node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(process.cwd(), '../frontend/node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(__dirname, '../../../frontend/node_modules/mermaid/dist/mermaid.min.js'),

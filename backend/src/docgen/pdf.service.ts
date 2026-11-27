@@ -477,6 +477,10 @@ export async function generateDocumentationPDF(opts: PDFExportOptions): Promise<
 
     // Resolve local Mermaid library path if available, or fallback to CDN
     const possiblePaths = [
+      path.resolve(process.cwd(), 'node_modules/mermaid/dist/mermaid.min.js'),
+      path.resolve(process.cwd(), 'backend/node_modules/mermaid/dist/mermaid.min.js'),
+      path.resolve(__dirname, '../../node_modules/mermaid/dist/mermaid.min.js'),
+      path.resolve(__dirname, '../../../node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(process.cwd(), 'frontend/node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(process.cwd(), '../frontend/node_modules/mermaid/dist/mermaid.min.js'),
       path.resolve(__dirname, '../../../frontend/node_modules/mermaid/dist/mermaid.min.js'),

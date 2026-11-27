@@ -402,9 +402,17 @@ export default function RepositoryDetailPage() {
       if (err?.response?.data instanceof Blob) {
         try {
           const blobText = await err.response.data.text()
-          const json = JSON.parse(blobText)
-          if (json.error) errMsg = json.error
-          else if (json.message) errMsg = json.message
+          try {
+            const json = JSON.parse(blobText)
+            if (json.error) errMsg = json.error
+            else if (json.message) errMsg = json.message
+          } catch {
+            if (blobText && blobText.length < 250 && !blobText.includes('<!DOCTYPE')) {
+              errMsg = blobText
+            } else if (err.response?.status === 504) {
+              errMsg = 'PDF generation timed out. Please try "Export Word (.docx)" which generates instantly.'
+            }
+          }
         } catch {
           // ignore
         }
@@ -455,9 +463,15 @@ export default function RepositoryDetailPage() {
       if (err?.response?.data instanceof Blob) {
         try {
           const blobText = await err.response.data.text()
-          const json = JSON.parse(blobText)
-          if (json.error) errMsg = json.error
-          else if (json.message) errMsg = json.message
+          try {
+            const json = JSON.parse(blobText)
+            if (json.error) errMsg = json.error
+            else if (json.message) errMsg = json.message
+          } catch {
+            if (blobText && blobText.length < 250 && !blobText.includes('<!DOCTYPE')) {
+              errMsg = blobText
+            }
+          }
         } catch {
           // ignore
         }
