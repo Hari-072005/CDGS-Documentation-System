@@ -15,6 +15,7 @@ import {
   AlignmentType,
 } from 'docx'
 import { logger } from '../logger'
+import { getPuppeteerLaunchArgs } from './puppeteerHelper'
 
 export interface DocxDocItem {
   title: string
@@ -37,18 +38,7 @@ export interface DocxExportOptions {
 export async function renderMermaidToPngBuffer(mermaidCode: string): Promise<Buffer | null> {
   let browser: Browser | null = null
   try {
-    browser = await puppeteer.launch({
-      headless: true,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-        '--no-first-run',
-        '--no-zygote',
-        '--single-process',
-      ],
-    })
+    browser = await puppeteer.launch(getPuppeteerLaunchArgs())
 
     const page = await browser.newPage()
     await page.setViewport({ width: 1400, height: 900, deviceScaleFactor: 2 })

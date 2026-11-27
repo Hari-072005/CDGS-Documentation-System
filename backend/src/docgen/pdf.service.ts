@@ -2,6 +2,7 @@ import puppeteer, { type Browser } from 'puppeteer'
 import fs from 'fs'
 import path from 'path'
 import { logger } from '../logger'
+import { getPuppeteerLaunchArgs } from './puppeteerHelper'
 
 export interface PDFDocItem {
   title: string
@@ -469,18 +470,7 @@ export async function generateDocumentationPDF(opts: PDFExportOptions): Promise<
   let browser: Browser | null = null
   try {
     logger.info({ repoFullName, versionNumber }, 'Launching Puppeteer PDF renderer')
-    browser = await puppeteer.launch({
-      headless: true,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-gpu',
-        '--no-first-run',
-        '--no-zygote',
-        '--single-process',
-      ],
-    })
+    browser = await puppeteer.launch(getPuppeteerLaunchArgs())
 
     const page = await browser.newPage()
     await page.setContent(fullHtml, { waitUntil: 'domcontentloaded', timeout: 15000 })
