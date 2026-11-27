@@ -9,16 +9,19 @@ export function createRedisConnection(): Redis {
   const connection = new Redis(config.redis.url, {
     maxRetriesPerRequest: null, // Required by BullMQ
     enableReadyCheck: false,
-    connectTimeout: 5000,
+    connectTimeout: 3000,
+    lazyConnect: true,
     retryStrategy(times) {
-      const delay = Math.min(times * 500, 5000)
-      logger.warn({ times, delay }, 'Reconnecting to Redis...')
-      return delay
+      // Stop infinite retry loops if Redis is not running or unreachable
+      if (times > 3) {
+        return null
+      }
+      return Math.min(times * 500, 2000)
     },
   })
 
   connection.on('error', (err) => {
-    logger.error({ err }, 'Redis connection error')
+    logger.warn({ err: err?.message }, 'Redis connection unavailable')
   })
 
   return connection

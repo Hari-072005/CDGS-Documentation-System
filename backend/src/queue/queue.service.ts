@@ -40,8 +40,28 @@ export function getDocumentationPipelineQueue(): Queue<DocumentationPipelineJob>
 export async function enqueuePipelineJob(job: DocumentationPipelineJob) {
   logger.info(
     { pipelineRunId: job.pipelineRunId, repo: `${job.owner}/${job.repo}`, commitSha: job.afterSha },
-    'Enqueueing DocumentationPipelineJob into BullMQ',
+    'Enqueueing DocumentationPipelineJob',
   )
+
+  // In cloud environments without an external Redis instance configured,
+  // skip socket connection attempts and execute immediately via the in-process pipeline engine
+  const isLocalRedisInProd =
+    config.isProduction &&
+    (!config.redis.url || config.redis.url.includes('localhost') || config.redis.url.includes('127.0.0.1'))
+
+  if (isLocalRedisInProd) {
+    logger.info(
+      { pipelineRunId: job.pipelineRunId },
+      'Using direct in-process pipeline engine (no external Redis configured)',
+    )
+    const { executePipelineJobDirectly } = await import('../worker/processor')
+    setImmediate(() => {
+      executePipelineJobDirectly(job).catch((inProcErr: any) => {
+        logger.error({ err: inProcErr?.message, pipelineRunId: job.pipelineRunId }, 'In-process pipeline execution failed')
+      })
+    })
+    return { id: job.pipelineRunId, fallback: true }
+  }
 
   try {
     const queue = getDocumentationPipelineQueue()
