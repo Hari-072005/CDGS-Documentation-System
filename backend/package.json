@@ -40,27 +40,27 @@
     "tree-sitter-javascript": "^0.25.0",
     "tree-sitter-python": "^0.25.0",
     "tree-sitter-typescript": "^0.23.2",
-    "zod": "^3.23.8"
-  },
-  "overrides": {
-    "tree-sitter": "$tree-sitter"
-  },
-  "devDependencies": {
+    "zod": "^3.23.8",
     "@types/cookie-parser": "^1.4.7",
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
     "@types/jsonwebtoken": "^9.0.6",
     "@types/node": "^22.5.0",
-    "@types/supertest": "^6.0.2",
     "@types/swagger-jsdoc": "^6.0.4",
     "@types/swagger-ui-express": "^4.1.6",
+    "typescript": "^5.5.4"
+  },
+  "overrides": {
+    "tree-sitter": "$tree-sitter"
+  },
+  "devDependencies": {
+    "@types/supertest": "^6.0.2",
     "@typescript-eslint/eslint-plugin": "^8.0.0",
     "@typescript-eslint/parser": "^8.0.0",
     "@vitest/coverage-v8": "^2.0.5",
     "eslint": "^9.9.0",
     "supertest": "^7.0.0",
     "ts-node-dev": "^2.0.0",
-    "typescript": "^5.5.4",
     "vitest": "^2.0.5"
   }
 }
