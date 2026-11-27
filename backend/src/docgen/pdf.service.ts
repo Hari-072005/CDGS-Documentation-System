@@ -478,6 +478,7 @@ export async function generateDocumentationPDF(opts: PDFExportOptions): Promise<
         '--disable-gpu',
         '--no-first-run',
         '--no-zygote',
+        '--single-process',
       ],
     })
 

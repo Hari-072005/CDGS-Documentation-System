@@ -45,6 +45,8 @@ export async function renderMermaidToPngBuffer(mermaidCode: string): Promise<Buf
         '--disable-dev-shm-usage',
         '--disable-gpu',
         '--no-first-run',
+        '--no-zygote',
+        '--single-process',
       ],
     })
 

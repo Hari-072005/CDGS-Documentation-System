@@ -18,7 +18,19 @@ export default function AuthButton({ className = '', size = 'md' }: AuthButtonPr
     // Hard navigate — triggers the OAuth redirect from the backend.
     const rawApiUrl = (import.meta as any).env?.VITE_API_URL as string | undefined
     const base = rawApiUrl ? rawApiUrl.replace(/\/+$/, '') : ''
-    window.location.href = `${base}/api/v1/auth/github`
+    const targetUrl = `${base}/api/v1/auth/github`
+
+    // Break out of iframe (e.g. Netlify preview drawer) since GitHub blocks iframe embedding
+    try {
+      if (window.self !== window.top && window.top) {
+        window.top.location.href = targetUrl
+        return
+      }
+    } catch {
+      // Cross-origin parent fallback
+    }
+
+    window.location.href = targetUrl
   }
 
   return (

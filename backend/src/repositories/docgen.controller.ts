@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express'
 import { getSupabaseClient } from '../db/supabaseClient'
+import { HttpError } from '../middleware/errorHandler'
 import { logger } from '../logger'
 
 /**
@@ -327,9 +328,10 @@ export async function downloadLatestDocPdfHandler(
     )
     res.setHeader('Content-Length', pdfBuffer.length)
     res.send(pdfBuffer)
-  } catch (err) {
+  } catch (err: unknown) {
     logger.error({ err }, 'Failed to download latest documentation PDF')
-    next(err)
+    const msg = err instanceof Error ? err.message : 'PDF generation failed'
+    next(new HttpError(500, 'PDF_EXPORT_ERROR', `PDF export failed: ${msg}. If this persists, please use "Export Word (.docx)".`))
   }
 }
 
@@ -440,9 +442,10 @@ export async function downloadVersionDocPdfHandler(
     )
     res.setHeader('Content-Length', pdfBuffer.length)
     res.send(pdfBuffer)
-  } catch (err) {
+  } catch (err: unknown) {
     logger.error({ err }, 'Failed to download version documentation PDF')
-    next(err)
+    const msg = err instanceof Error ? err.message : 'PDF generation failed'
+    next(new HttpError(500, 'PDF_EXPORT_ERROR', `PDF export failed: ${msg}. If this persists, please use "Export Word (.docx)".`))
   }
 }
 
@@ -525,9 +528,10 @@ export async function downloadLatestDocDocxHandler(
     )
     res.setHeader('Content-Length', docxBuffer.length)
     res.send(docxBuffer)
-  } catch (err) {
+  } catch (err: unknown) {
     logger.error({ err }, 'Failed to download latest documentation Word DOCX')
-    next(err)
+    const msg = err instanceof Error ? err.message : 'Word DOCX export failed'
+    next(new HttpError(500, 'DOCX_EXPORT_ERROR', `Word (.docx) export failed: ${msg}.`))
   }
 }
 
@@ -630,8 +634,9 @@ export async function downloadVersionDocDocxHandler(
     )
     res.setHeader('Content-Length', docxBuffer.length)
     res.send(docxBuffer)
-  } catch (err) {
+  } catch (err: unknown) {
     logger.error({ err }, 'Failed to download version documentation Word DOCX')
-    next(err)
+    const msg = err instanceof Error ? err.message : 'Word DOCX export failed'
+    next(new HttpError(500, 'DOCX_EXPORT_ERROR', `Word (.docx) export failed: ${msg}.`))
   }
 }
