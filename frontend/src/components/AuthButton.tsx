@@ -15,9 +15,10 @@ const sizeMap = {
 
 export default function AuthButton({ className = '', size = 'md' }: AuthButtonProps) {
   const handleSignIn = () => {
-    // Hard navigate — not a React Router link.
-    // This triggers the OAuth redirect from the backend.
-    window.location.href = '/api/v1/auth/github'
+    // Hard navigate — triggers the OAuth redirect from the backend.
+    const rawApiUrl = (import.meta as any).env?.VITE_API_URL as string | undefined
+    const base = rawApiUrl ? rawApiUrl.replace(/\/+$/, '') : ''
+    window.location.href = `${base}/api/v1/auth/github`
   }
 
   return (

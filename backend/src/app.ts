@@ -28,10 +28,23 @@ export function createApp(): Application {
     crossOriginEmbedderPolicy: false, // Allow Swagger UI to load
   }))
 
+  const allowedOrigins = [
+    config.frontendUrl,
+    'https://cdgs.netlify.app',
+    'http://localhost:5173',
+    'http://localhost:3000',
+  ].filter(Boolean)
+
   app.use(
     cors({
-      origin: config.frontendUrl,
-      credentials: true,               // Required for cookies
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin) || allowedOrigins.some((allowed) => origin.startsWith(allowed))) {
+          callback(null, true)
+        } else {
+          callback(null, false)
+        }
+      },
+      credentials: true, // Required for cookies
     }),
   )
 

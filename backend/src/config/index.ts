@@ -2,8 +2,9 @@ import path from 'path'
 import dotenv from 'dotenv'
 import { z } from 'zod'
 
-// Load .env from cwd or parent root directory
-dotenv.config({ override: true })
+// Load .env from cwd, parent root directory, or relative to this source file
+dotenv.config({ path: path.resolve(__dirname, '../../../.env'), override: true })
+dotenv.config({ path: path.resolve(process.cwd(), '.env'), override: true })
 dotenv.config({ path: path.resolve(process.cwd(), '../.env'), override: true })
 
 /**
@@ -71,6 +72,7 @@ const envSchema = z.object({
   GITHUB_CLIENT_SECRET: z
     .string()
     .min(1, 'GITHUB_CLIENT_SECRET is required'),
+  GITHUB_CALLBACK_URL: z.string().default(''),
   GITHUB_WEBHOOK_SECRET: z.string().default(''),
 
   // AI Providers (used in later phases)
@@ -145,6 +147,9 @@ export const config = {
     clientId: parsed.GITHUB_CLIENT_ID,
     clientSecret: parsed.GITHUB_CLIENT_SECRET,
     webhookSecret: parsed.GITHUB_WEBHOOK_SECRET,
+    callbackUrl:
+      parsed.GITHUB_CALLBACK_URL ||
+      `${parsed.NODE_ENV === 'production' ? 'https' : 'http'}://localhost:${parsed.PORT}/api/v1/auth/github/callback`,
     /** OAuth scopes — least privilege, do not expand */
     scopes: 'read:user user:email repo',
     authorizeUrl: 'https://github.com/login/oauth/authorize',

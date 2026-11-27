@@ -66,7 +66,7 @@ export async function exchangeCodeForToken(
   code: string,
   codeVerifier?: string,
 ): Promise<string> {
-  const redirectUri = `${config.isProduction ? 'https' : 'http'}://localhost:${config.port}/api/v1/auth/github/callback`
+  const redirectUri = config.github.callbackUrl
 
   const payload: Record<string, string> = {
     client_id: config.github.clientId,

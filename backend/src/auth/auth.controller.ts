@@ -38,6 +38,16 @@ const baseCookieOptions = {
 
 const STATE_MAX_AGE = 10 * 60 * 1000 // 10 minutes in ms
 
+/** Resolves frontend base URL, automatically matching Netlify when forwarded or configured */
+function getEffectiveFrontendUrl(req: Request): string {
+  const forwardedHost = req.headers['x-forwarded-host'] as string | undefined
+  const host = req.headers.host
+  if (forwardedHost?.includes('netlify.app') || host?.includes('netlify.app')) {
+    return 'https://cdgs.netlify.app'
+  }
+  return config.frontendUrl
+}
+
 // ── Validation Schemas ─────────────────────────────────────────────────────
 
 const loginSchema = z.object({
@@ -72,7 +82,7 @@ export async function startOAuth(
       maxAge: STATE_MAX_AGE,
     })
 
-    const callbackUrl = `${config.isProduction ? 'https' : 'http'}://localhost:${config.port}/api/v1/auth/github/callback`
+    const callbackUrl = config.github.callbackUrl
 
     const params = new URLSearchParams({
       client_id: config.github.clientId,
@@ -116,7 +126,7 @@ export async function handleOAuthCallback(
     if (error) {
       logger.warn({ error, error_description }, 'GitHub OAuth callback error reported')
       const msg = encodeURIComponent(error_description || error || 'GitHub authentication failed')
-      res.redirect(`${config.frontendUrl}/login?error=${msg}`)
+      res.redirect(`${getEffectiveFrontendUrl(req)}/login?error=${msg}`)
       return
     }
 
@@ -171,8 +181,9 @@ export async function handleOAuthCallback(
         return
       }
 
+      const targetFrontend = getEffectiveFrontendUrl(req)
       res.redirect(
-        `${config.frontendUrl}/login?error=${encodeURIComponent(errorMsg)}&error_type=2fa_required&security_url=${encodeURIComponent('https://github.com/settings/security')}`,
+        `${targetFrontend}/login?error=${encodeURIComponent(errorMsg)}&error_type=2fa_required&security_url=${encodeURIComponent('https://github.com/settings/security')}`,
       )
       return
     }
@@ -204,7 +215,7 @@ export async function handleOAuthCallback(
     logger.info({ userId: user.id, sessionId: session.id }, 'User authenticated via GitHub OAuth session created')
 
     // Redirect browser to frontend dashboard
-    res.redirect(`${config.frontendUrl}/dashboard`)
+    res.redirect(`${getEffectiveFrontendUrl(req)}/dashboard`)
   } catch (err: unknown) {
     if (err instanceof HttpError) {
       next(err)
@@ -212,7 +223,7 @@ export async function handleOAuthCallback(
     }
     logger.error({ err }, 'Error during GitHub OAuth callback handling')
     const msg = err instanceof Error ? err.message : 'GitHub authentication failed'
-    res.redirect(`${config.frontendUrl}/login?error=${encodeURIComponent(msg)}`)
+    res.redirect(`${getEffectiveFrontendUrl(req)}/login?error=${encodeURIComponent(msg)}`)
   }
 }
 
