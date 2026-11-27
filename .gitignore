@@ -45,3 +45,7 @@ coverage/
 # Misc
 .cache/
 tmp/
+
+# Netlify
+.netlify/
+
