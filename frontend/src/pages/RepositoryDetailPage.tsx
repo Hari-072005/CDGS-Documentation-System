@@ -8,8 +8,11 @@ import {
   sendHardwareCommand,
   connectESP32,
   subscribeHardwareState,
+  notifyPipelineTerminalStatus,
+  resetPipelineRunNotification,
   type HardwareState,
 } from '../utils/hardware'
+import { exportDocumentationPdfClientSide } from '../utils/pdfExport'
 
 // Lazy load heavy modals and diagram engines
 const FileViewerModal = lazy(() => import('../components/FileViewerModal'))
@@ -364,7 +367,7 @@ export default function RepositoryDetailPage() {
 
   /**
    * Polls an active pipeline run until final completion or failure,
-   * dispatching appropriate hardware signals (SUCCESS / ERROR) to ESP32.
+   * dispatching appropriate hardware signals (SUCCESS / ERROR) to ESP32 exactly once.
    */
   async function pollPipelineRunCompletion(runId: string) {
     let attempts = 0
@@ -383,27 +386,16 @@ export default function RepositoryDetailPage() {
         if (run.status === 'success') {
           clearInterval(interval)
           loadTabData('docs', true)
-          if (isHardwareConnected()) {
-            try {
-              await sendHardwareCommand('SUCCESS')
-            } catch (hwErr) {
-              console.warn('[CDGS Hardware] Failed to send SUCCESS signal:', hwErr)
-            }
-          }
+          void notifyPipelineTerminalStatus(runId, 'success')
         } else if (run.status === 'failed') {
           clearInterval(interval)
-          if (isHardwareConnected()) {
-            try {
-              await sendHardwareCommand('ERROR')
-            } catch (hwErr) {
-              console.warn('[CDGS Hardware] Failed to send ERROR signal:', hwErr)
-            }
-          }
+          void notifyPipelineTerminalStatus(runId, 'failed')
         } else if (attempts >= maxAttempts) {
           clearInterval(interval)
           loadTabData('docs', true)
         }
       } catch {
+        // Network/transient errors during polling must NOT trigger an erroneous hardware error alert
         if (attempts >= maxAttempts) {
           clearInterval(interval)
         }
@@ -422,12 +414,9 @@ export default function RepositoryDetailPage() {
     setActiveTriggerSha(commitSha || 'header')
 
     // 1. Hardware Integration: Send IDLE signal when documentation generation begins
+    // Both LEDs remain OFF, buzzer is silent while generation runs
     if (isHardwareConnected()) {
-      try {
-        await sendHardwareCommand('IDLE')
-      } catch (hwErr) {
-        console.warn('[CDGS Hardware] Failed to send IDLE signal:', hwErr)
-      }
+      sendHardwareCommand('IDLE', { waitForAck: false }).catch(() => {})
     }
 
     try {
@@ -444,25 +433,17 @@ export default function RepositoryDetailPage() {
 
       const runId = res.data.data?.pipelineRun?.id
       if (runId) {
-        // Track asynchronous completion and signal hardware accordingly
+        resetPipelineRunNotification(runId)
         void pollPipelineRunCompletion(runId)
       } else {
-        // Fallback: poll docs after fixed interval
         setTimeout(() => {
           loadTabData('docs', true)
-          if (isHardwareConnected()) {
-            sendHardwareCommand('SUCCESS').catch(() => {})
-          }
         }, 3000)
       }
     } catch (err: unknown) {
-      // 2. Hardware Integration: Send ERROR signal if generation fails
+      // 2. Hardware Integration: Send ERROR signal if triggering pipeline fails
       if (isHardwareConnected()) {
-        try {
-          await sendHardwareCommand('ERROR')
-        } catch (hwErr) {
-          console.warn('[CDGS Hardware] Failed to send ERROR signal:', hwErr)
-        }
+        sendHardwareCommand('ERROR', { waitForAck: false }).catch(() => {})
       }
       toast.error(getErrorMessage(err, 'Failed to trigger pipeline run.'))
     } finally {
@@ -477,6 +458,12 @@ export default function RepositoryDetailPage() {
       return
     }
 
+    const pdfOpId = `pdf-${selectedVersionId || 'latest'}-${Date.now()}`
+    // Operation begins: Send IDLE so buzzer remains OFF and LEDs remain OFF
+    if (isHardwareConnected()) {
+      sendHardwareCommand('IDLE', { waitForAck: false }).catch(() => {})
+    }
+
     setExportingPdf(true)
     const toastId = toast.loading('Generating professional PDF documentation report...')
     try {
@@ -486,8 +473,22 @@ export default function RepositoryDetailPage() {
 
       const response = await api.get(endpoint, {
         responseType: 'blob',
-        timeout: 120_000,
+        timeout: 90_000,
       })
+
+      // Inspect if server returned a JSON error payload disguised as a blob
+      if (response.data && response.data.type === 'application/json') {
+        const text = await response.data.text()
+        let errMsg = 'Server-side PDF export returned an error'
+        try {
+          const json = JSON.parse(text)
+          if (json.error) errMsg = json.error
+          else if (json.message) errMsg = json.message
+        } catch {
+          // keep errMsg
+        }
+        throw new Error(errMsg)
+      }
 
       const blob = new Blob([response.data], { type: 'application/pdf' })
       const url = window.URL.createObjectURL(blob)
@@ -501,29 +502,25 @@ export default function RepositoryDetailPage() {
       window.URL.revokeObjectURL(url)
 
       toast.success('PDF report exported and downloaded successfully!', { id: toastId })
-    } catch (err: any) {
-      let errMsg = 'Failed to export PDF documentation report'
-      if (err?.response?.data instanceof Blob) {
-        try {
-          const blobText = await err.response.data.text()
-          try {
-            const json = JSON.parse(blobText)
-            if (json.error) errMsg = json.error
-            else if (json.message) errMsg = json.message
-          } catch {
-            if (blobText && blobText.length < 250 && !blobText.includes('<!DOCTYPE')) {
-              errMsg = blobText
-            } else if (err.response?.status === 504) {
-              errMsg = 'PDF generation timed out. Please try "Export Word (.docx)" which generates instantly.'
-            }
-          }
-        } catch {
-          // ignore
-        }
-      } else {
-        errMsg = getErrorMessage(err, errMsg)
+      void notifyPipelineTerminalStatus(pdfOpId, 'success')
+    } catch (err: unknown) {
+      console.warn('[CDGS] Backend PDF download fallback to client-side:', err)
+      // Fallback: Use client-side high-fidelity vector PDF print exporter
+      try {
+        const currentVersion = docVersions.find((v) => v.id === selectedVersionId) || docVersions[0]
+        await exportDocumentationPdfClientSide({
+          repo: repo || { name: 'repository' },
+          versionNumber: currentVersion?.version_number || 1,
+          commitSha: currentVersion?.commit_sha || 'HEAD',
+          publishedAt: currentVersion?.published_at || currentVersion?.created_at,
+          docArtifacts,
+        })
+        toast.success('PDF report ready! Select "Save as PDF" to download.', { id: toastId })
+        void notifyPipelineTerminalStatus(pdfOpId, 'success')
+      } catch (fallbackErr: any) {
+        void notifyPipelineTerminalStatus(pdfOpId, 'failed')
+        toast.error('Could not export PDF report. Please try "Export Word (.docx)".', { id: toastId })
       }
-      toast.error(errMsg, { id: toastId })
     } finally {
       setExportingPdf(false)
     }
@@ -534,6 +531,12 @@ export default function RepositoryDetailPage() {
     if (docArtifacts.length === 0) {
       toast.error('No generated documentation available yet. Please click "Run Pipeline & Build Docs" first.')
       return
+    }
+
+    const docxOpId = `docx-${selectedVersionId || 'latest'}-${Date.now()}`
+    // Operation begins: Send IDLE so buzzer remains OFF and LEDs remain OFF
+    if (isHardwareConnected()) {
+      sendHardwareCommand('IDLE', { waitForAck: false }).catch(() => {})
     }
 
     setExportingDocx(true)
@@ -547,6 +550,20 @@ export default function RepositoryDetailPage() {
         responseType: 'blob',
         timeout: 120_000,
       })
+
+      // Inspect if server returned a JSON error payload disguised as a blob
+      if (response.data && response.data.type === 'application/json') {
+        const text = await response.data.text()
+        let errMsg = 'Server-side Word (.docx) export returned an error'
+        try {
+          const json = JSON.parse(text)
+          if (json.error) errMsg = json.error
+          else if (json.message) errMsg = json.message
+        } catch {
+          // keep errMsg
+        }
+        throw new Error(errMsg)
+      }
 
       const blob = new Blob([response.data], {
         type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -562,7 +579,9 @@ export default function RepositoryDetailPage() {
       window.URL.revokeObjectURL(url)
 
       toast.success('Word (.docx) report exported and downloaded successfully!', { id: toastId })
+      void notifyPipelineTerminalStatus(docxOpId, 'success')
     } catch (err: any) {
+      void notifyPipelineTerminalStatus(docxOpId, 'failed')
       let errMsg = 'Failed to export Word (.docx) documentation report'
       if (err?.response?.data instanceof Blob) {
         try {

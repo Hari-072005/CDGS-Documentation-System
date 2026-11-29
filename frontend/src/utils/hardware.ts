@@ -222,6 +222,14 @@ export async function connectESP32(): Promise<boolean> {
       console.warn('[CDGS Hardware] Read loop ended:', err)
     })
 
+    // Requirement 1 & 7: Send IDLE immediately after successful connection
+    // Guarantees both LEDs are OFF and buzzer is OFF (silent initialization)
+    try {
+      await sendHardwareCommand('IDLE', { waitForAck: false })
+    } catch {
+      // Ignore transient write error during initial handshake
+    }
+
     return true
   } catch (error: unknown) {
     esp32Port = null
@@ -450,3 +458,68 @@ export async function disconnectESP32(): Promise<void> {
     updateStatus('DISCONNECTED')
   }
 }
+
+/**
+ * Deduplication registry for pipeline terminal notifications.
+ * Ensures SUCCESS or ERROR commands are dispatched at most once per pipeline run ID.
+ */
+const notifiedPipelineRuns = new Set<string>()
+
+export function isPipelineRunNotified(runId: string): boolean {
+  return notifiedPipelineRuns.has(runId)
+}
+
+export function resetPipelineRunNotification(runId: string): void {
+  notifiedPipelineRuns.delete(runId)
+}
+
+export function resetAllPipelineNotifications(): void {
+  notifiedPipelineRuns.clear()
+}
+
+/**
+ * Dispatches hardware status notification strictly once for terminal pipeline states.
+ * - 'success' or 'completed' -> Sends 'SUCCESS' (Green LED ON, Red OFF, 1 beep)
+ * - 'failed', 'error', or 'cancelled' -> Sends 'ERROR' (Red LED ON, Green OFF, 3 beeps)
+ * - Intermediate states ('queued', 'running', 'retrying') -> NO-OP, returns false.
+ * - Deduplicates: returns false if already notified for this runId.
+ */
+export async function notifyPipelineTerminalStatus(
+  runId: string,
+  status: string,
+): Promise<boolean> {
+  if (!runId) return false
+  const s = status.toLowerCase()
+
+  const isSuccess = s === 'success' || s === 'completed'
+  const isFailed = s === 'failed' || s === 'error' || s === 'cancelled'
+
+  // Requirement: Only terminal states trigger hardware alerts
+  if (!isSuccess && !isFailed) {
+    return false
+  }
+
+  // Requirement: Deduplicate notifications per pipeline run ID
+  if (notifiedPipelineRuns.has(runId)) {
+    return false
+  }
+  notifiedPipelineRuns.add(runId)
+
+  if (!isHardwareConnected()) {
+    return false
+  }
+
+  try {
+    if (isSuccess) {
+      await sendHardwareCommand('SUCCESS', { waitForAck: true, timeoutMs: 3000 })
+      return true
+    } else {
+      await sendHardwareCommand('ERROR', { waitForAck: true, timeoutMs: 3000 })
+      return true
+    }
+  } catch (err) {
+    console.warn('[CDGS Hardware] Terminal status notification warning:', err)
+    return false
+  }
+}
+

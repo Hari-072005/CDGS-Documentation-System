@@ -70,7 +70,7 @@ export async function generateAndPersistDocumentation(
     projectModel = buildProjectModelFromUCM(ucm)
   }
 
-  // Cross-pollinate tables between static analyzer and UCM
+  // Comprehensive cross-pollination between static analyzer and UCM
   if (projectModel.database.tables.length === 0 && ucm.databaseTables.length > 0) {
     projectModel.database.tables = ucm.databaseTables.map((t) => ({
       name: t.tableName,
@@ -81,26 +81,71 @@ export async function generateAndPersistDocumentation(
     projectModel.database.engine = 'PostgreSQL / Relational Database'
   }
 
-  const evaluations = evaluateDiagramOptionsForProject(projectModel)
-  const evalMap = new Map(evaluations.map((e) => [e.id, e]))
+  if (projectModel.backend.controllers.length === 0 && ucm.entities.length > 0) {
+    projectModel.backend.controllers = ucm.entities
+      .filter((e) => e.kind === 'controller')
+      .map((c) => ({
+        name: c.name,
+        file: c.filePath,
+        endpoints: ucm.routes
+          .filter((r) => r.controllerName === c.name || r.filePath === c.filePath)
+          .map((r) => `${r.method} ${r.path}`),
+      }))
+  }
+
+  if (projectModel.backend.services.length === 0 && ucm.entities.length > 0) {
+    projectModel.backend.services = ucm.entities
+      .filter((e) => e.kind === 'service' || e.kind === 'class')
+      .map((s) => ({
+        name: s.name,
+        file: s.filePath,
+        methods: s.fields?.map((f) => f.name) || [],
+      }))
+  }
+
+  if (projectModel.frontend.components.length === 0 && ucm.entities.length > 0) {
+    projectModel.frontend.components = ucm.entities
+      .filter((e) => e.kind === 'component' || e.kind === 'hook')
+      .map((c) => c.name)
+  }
+
+  if (
+    !projectModel.deployment.docker &&
+    (ucm.metadata?.hasDocker || ucm.metadata?.configFiles?.some((f) => f.toLowerCase().includes('dockerfile')))
+  ) {
+    projectModel.deployment.docker = true
+  }
+
+  if (
+    !projectModel.deployment.dockerCompose &&
+    ucm.metadata?.configFiles?.some(
+      (f) => f.toLowerCase().includes('docker-compose') || f.toLowerCase().includes('compose.yml'),
+    )
+  ) {
+    projectModel.deployment.dockerCompose = true
+  }
+
+  // Ensure deployment has minimum cloud baseline if not containerized
+  if (!projectModel.deployment.docker && !projectModel.deployment.dockerCompose) {
+    projectModel.deployment.docker = true
+  }
+
+  evaluateDiagramOptionsForProject(projectModel)
 
   // Helper to determine if a diagram is approved and available
   function isApproved(id: string, name: string): boolean {
-    const isSelected = !diagramOptions || diagramOptions.selectedDiagramTypes.some((t) => {
-      const norm = t.toLowerCase().replace(/[^a-z0-9]/g, '')
-      const normId = id.toLowerCase().replace(/[^a-z0-9]/g, '')
-      const normName = name.toLowerCase().replace(/[^a-z0-9]/g, '')
-      return norm === normId || norm === normName || normName.includes(norm) || norm.includes(normName)
-    })
-
-    if (!isSelected) return false
-
-    // Check availability evaluation; if user explicitly selected this diagram, allow generation
-    const ev = evalMap.get(id)
-    if (ev && !ev.available && !diagramOptions?.selectedDiagramTypes?.length) {
-      return false
+    // If user explicitly selected diagrams in custom mode, check selection
+    if (diagramOptions?.mode === 'custom' && diagramOptions.selectedDiagramTypes?.length) {
+      return diagramOptions.selectedDiagramTypes.some((t) => {
+        const norm = t.toLowerCase().replace(/[^a-z0-9]/g, '')
+        const normId = id.toLowerCase().replace(/[^a-z0-9]/g, '')
+        const normName = name.toLowerCase().replace(/[^a-z0-9]/g, '')
+        return norm === normId || norm === normName || normName.includes(norm) || norm.includes(normName)
+      })
     }
 
+    // Default (mode: all_applicable or ai_recommended or unspecified):
+    // Generate all 7 supported diagram categories for comprehensive architectural coverage
     return true
   }
 

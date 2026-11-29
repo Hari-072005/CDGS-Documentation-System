@@ -8,8 +8,11 @@ import {
   TableRow,
   TableCell,
   WidthType,
+  ImageRun,
+  BorderStyle,
 } from 'docx'
 import { logger } from '../logger'
+import { renderDiagramWithKroki } from '../diagrams/kroki.service'
 
 export interface DocxDocItem {
   title: string
@@ -20,19 +23,19 @@ export interface DocxDocItem {
 
 export interface DocxExportOptions {
   repoFullName: string
-  commitSha: string
+  commitSha?: string
   versionNumber: number
-  publishedAt: string
+  publishedAt?: string
   documents: DocxDocItem[]
 }
 
 /**
- * Parses markdown content into a list of docx Paragraphs, Tables, and formatted code blocks.
+ * Parses markdown content into a list of docx Paragraphs, Tables, and formatted code/diagram blocks.
  * Generates purely in Node.js memory with zero headless browser overhead.
  */
 async function parseMarkdownToDocxElements(content: string): Promise<(Paragraph | Table)[]> {
   const elements: (Paragraph | Table)[] = []
-  const lines = content.split('\n')
+  const lines = (content || '').split('\n')
 
   let inMermaidBlock = false
   let mermaidAccumulator: string[] = []
@@ -40,38 +43,82 @@ async function parseMarkdownToDocxElements(content: string): Promise<(Paragraph 
   let codeAccumulator: string[] = []
   let tableAccumulator: string[] = []
 
-  function flushMermaid() {
+  async function flushMermaid() {
     if (mermaidAccumulator.length === 0) return
     const code = mermaidAccumulator.join('\n').trim()
     mermaidAccumulator = []
     inMermaidBlock = false
 
+    // Attempt to render PNG diagram image via Kroki (skip in test environment unless enabled)
+    let renderedPng: Buffer | null = null
+    const isTestEnv = Boolean(process.env.VITEST || process.env.NODE_ENV === 'test')
+    if (!isTestEnv || process.env.KROKI_TEST) {
+      try {
+        renderedPng = await renderDiagramWithKroki('mermaid', code, 'png', { timeoutMs: 3000 })
+      } catch {
+        renderedPng = null
+      }
+    }
+
     elements.push(
       new Paragraph({
         children: [
           new TextRun({
-            text: '📊 Mermaid Diagram Specification',
+            text: '📊 Architecture Diagram Specification',
             bold: true,
-            size: 18,
+            size: 20,
             color: '4F46E5',
           }),
         ],
-        spacing: { before: 150, after: 60 },
+        spacing: { before: 200, after: 100 },
       }),
     )
-    elements.push(
-      new Paragraph({
-        children: [
-          new TextRun({
-            text: code,
-            font: 'Consolas',
-            size: 16,
-            color: '334155',
-          }),
-        ],
-        spacing: { before: 60, after: 150 },
-      }),
-    )
+
+    if (renderedPng && renderedPng.length > 100) {
+      elements.push(
+        new Paragraph({
+          children: [
+            new ImageRun({
+              data: renderedPng,
+              transformation: {
+                width: 520,
+                height: 280,
+              },
+              type: 'png',
+            }),
+          ],
+          spacing: { before: 100, after: 80 },
+        }),
+      )
+      elements.push(
+        new Paragraph({
+          children: [
+            new TextRun({
+              text: 'Figure: Grounded Architecture Diagram rendered via Kroki',
+              italics: true,
+              size: 16,
+              color: '64748B',
+            }),
+          ],
+          spacing: { before: 40, after: 180 },
+        }),
+      )
+    } else {
+      // Clean fallback: code block
+      elements.push(
+        new Paragraph({
+          children: [
+            new TextRun({
+              text: code,
+              font: 'Consolas',
+              size: 16,
+              color: '334155',
+            }),
+          ],
+          spacing: { before: 60, after: 150 },
+        }),
+      )
+    }
   }
 
   function flushCode() {
@@ -99,25 +146,50 @@ async function parseMarkdownToDocxElements(content: string): Promise<(Paragraph 
       tableAccumulator = []
       return
     }
-    const rows = tableAccumulator
-      .filter((r) => !/^\|(?:\s*:?-+:?\s*\|)+$/.test(r.trim()))
-      .map((row) => {
-        const cells = row.split('|').slice(1, -1).map((c) => c.trim())
-        return new TableRow({
-          children: cells.map(
-            (cellText) =>
-              new TableCell({
-                children: [new Paragraph({ text: cellText })],
-                width: { size: 100 / Math.max(cells.length, 1), type: WidthType.PERCENTAGE },
-              }),
-          ),
+
+    const validRows = tableAccumulator.filter((r) => !/^\|(?:\s*:?-+:?\s*\|)+$/.test(r.trim()))
+    const parsedRows: TableRow[] = []
+
+    for (let rIdx = 0; rIdx < validRows.length; rIdx++) {
+      const row = validRows[rIdx]
+      const rawCells = row.split('|').slice(1, -1).map((c) => c.trim())
+      if (rawCells.length === 0) continue
+
+      const isHeader = rIdx === 0
+      const rowCells: TableCell[] = rawCells.map((cellText) => {
+        return new TableCell({
+          children: [
+            new Paragraph({
+              children: [
+                new TextRun({
+                  text: cellText || ' ',
+                  bold: isHeader,
+                  size: isHeader ? 18 : 17,
+                  color: isHeader ? '0F172A' : '334155',
+                }),
+              ],
+            }),
+          ],
+          width: { size: Math.floor(100 / Math.max(rawCells.length, 1)), type: WidthType.PERCENTAGE },
+          borders: {
+            top: { style: BorderStyle.SINGLE, size: 1, color: 'E2E8F0' },
+            bottom: { style: BorderStyle.SINGLE, size: 1, color: 'E2E8F0' },
+            left: { style: BorderStyle.SINGLE, size: 1, color: 'E2E8F0' },
+            right: { style: BorderStyle.SINGLE, size: 1, color: 'E2E8F0' },
+          },
         })
       })
+
+      if (rowCells.length > 0) {
+        parsedRows.push(new TableRow({ children: rowCells }))
+      }
+    }
+
     tableAccumulator = []
-    if (rows.length > 0) {
+    if (parsedRows.length > 0) {
       elements.push(
         new Table({
-          rows,
+          rows: parsedRows,
           width: { size: 100, type: WidthType.PERCENTAGE },
         }),
       )
@@ -228,7 +300,12 @@ async function parseMarkdownToDocxElements(content: string): Promise<(Paragraph 
 export async function generateDocumentationDocx(opts: DocxExportOptions): Promise<Buffer> {
   const { repoFullName, commitSha, versionNumber, publishedAt, documents } = opts
 
-  logger.info({ repoFullName, versionNumber, count: documents.length }, 'Generating Word (.docx) documentation report')
+  logger.info({ repoFullName, versionNumber, count: (documents || []).length }, 'Generating Word (.docx) documentation report')
+
+  const safeCommitSha = (commitSha || 'HEAD').slice(0, 7)
+  const safeDate = publishedAt
+    ? new Date(publishedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+    : new Date().toLocaleDateString('en-US')
 
   const docSections: (Paragraph | Table)[] = [
     // Document Title Banner
@@ -246,7 +323,7 @@ export async function generateDocumentationDocx(opts: DocxExportOptions): Promis
     new Paragraph({
       children: [
         new TextRun({
-          text: repoFullName,
+          text: repoFullName || 'Repository Documentation',
           bold: true,
           size: 48,
           color: '0F172A',
@@ -257,7 +334,7 @@ export async function generateDocumentationDocx(opts: DocxExportOptions): Promis
     new Paragraph({
       children: [
         new TextRun({
-          text: `Version v${versionNumber} | Commit SHA: ${commitSha.slice(0, 7)} | Date: ${new Date(publishedAt).toLocaleDateString()}`,
+          text: `Version v${versionNumber} | Commit SHA: ${safeCommitSha} | Date: ${safeDate}`,
           size: 20,
           color: '64748B',
         }),
@@ -267,12 +344,12 @@ export async function generateDocumentationDocx(opts: DocxExportOptions): Promis
   ]
 
   // Add individual documentation artifacts
-  for (const doc of documents) {
+  for (const doc of documents || []) {
     docSections.push(
       new Paragraph({
         children: [
           new TextRun({
-            text: `Section: ${doc.title || doc.filePath} [${doc.docType.toUpperCase()}]`,
+            text: `Section: ${doc.title || doc.filePath} [${(doc.docType || 'DOC').toUpperCase()}]`,
             bold: true,
             size: 28,
             color: '1E293B',
@@ -283,7 +360,7 @@ export async function generateDocumentationDocx(opts: DocxExportOptions): Promis
       }),
     )
 
-    const parsedElements = await parseMarkdownToDocxElements(doc.content)
+    const parsedElements = await parseMarkdownToDocxElements(doc.content || '')
     docSections.push(...parsedElements)
   }
 

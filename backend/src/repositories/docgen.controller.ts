@@ -259,7 +259,7 @@ export async function getDocVersionByIdHandler(
 export async function downloadLatestDocPdfHandler(
   req: Request,
   res: Response,
-  next: NextFunction,
+  _next: NextFunction,
 ): Promise<void> {
   try {
     const repositoryId = req.params.id
@@ -321,6 +321,23 @@ export async function downloadLatestDocPdfHandler(
     })
 
     const safeRepoName = (repo.name || 'repository').replace(/[^a-zA-Z0-9_-]/g, '_')
+
+    // Persist generated PDF to Supabase Storage in background (latest)
+    void (async () => {
+      try {
+        const { uploadDocumentationArtifact } = await import('../storage/supabaseStorage.service')
+        await uploadDocumentationArtifact({
+          repositoryId,
+          versionNumber: latestVersion.version_number,
+          fileName: `${safeRepoName}-documentation-v${latestVersion.version_number}.pdf`,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+        })
+      } catch {
+        // non-blocking
+      }
+    })()
+
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader(
       'Content-Disposition',
@@ -331,7 +348,11 @@ export async function downloadLatestDocPdfHandler(
   } catch (err: unknown) {
     logger.error({ err }, 'Failed to download latest documentation PDF')
     const msg = err instanceof Error ? err.message : 'PDF generation failed'
-    next(new HttpError(500, 'PDF_EXPORT_ERROR', `PDF export failed: ${msg}. If this persists, please use "Export Word (.docx)".`))
+    res.status(503).json({
+      success: false,
+      code: 'PDF_EXPORT_UNAVAILABLE',
+      error: `Server-side PDF export unavailable: ${msg}. Please use client-side Save as PDF or Export Word (.docx).`,
+    })
   }
 }
 
@@ -342,7 +363,7 @@ export async function downloadLatestDocPdfHandler(
 export async function downloadVersionDocPdfHandler(
   req: Request,
   res: Response,
-  next: NextFunction,
+  _next: NextFunction,
 ): Promise<void> {
   try {
     const { id: repositoryId, versionId } = req.params
@@ -435,6 +456,23 @@ export async function downloadVersionDocPdfHandler(
     })
 
     const safeRepoName = (repo.name || 'repository').replace(/[^a-zA-Z0-9_-]/g, '_')
+
+    // Persist generated PDF to Supabase Storage in background (version)
+    void (async () => {
+      try {
+        const { uploadDocumentationArtifact } = await import('../storage/supabaseStorage.service')
+        await uploadDocumentationArtifact({
+          repositoryId,
+          versionNumber: versionRecord.version_number,
+          fileName: `${safeRepoName}-documentation-v${versionRecord.version_number}.pdf`,
+          content: pdfBuffer,
+          contentType: 'application/pdf',
+        })
+      } catch {
+        // non-blocking
+      }
+    })()
+
     res.setHeader('Content-Type', 'application/pdf')
     res.setHeader(
       'Content-Disposition',
@@ -445,7 +483,11 @@ export async function downloadVersionDocPdfHandler(
   } catch (err: unknown) {
     logger.error({ err }, 'Failed to download version documentation PDF')
     const msg = err instanceof Error ? err.message : 'PDF generation failed'
-    next(new HttpError(500, 'PDF_EXPORT_ERROR', `PDF export failed: ${msg}. If this persists, please use "Export Word (.docx)".`))
+    res.status(503).json({
+      success: false,
+      code: 'PDF_EXPORT_UNAVAILABLE',
+      error: `Server-side PDF export unavailable: ${msg}. Please use client-side Save as PDF or Export Word (.docx).`,
+    })
   }
 }
 
@@ -518,6 +560,23 @@ export async function downloadLatestDocDocxHandler(
     })
 
     const safeRepoName = (repo.name || 'repository').replace(/[^a-zA-Z0-9_-]/g, '_')
+
+    // Persist generated Word (.docx) report to Supabase Storage in background (latest)
+    void (async () => {
+      try {
+        const { uploadDocumentationArtifact } = await import('../storage/supabaseStorage.service')
+        await uploadDocumentationArtifact({
+          repositoryId,
+          versionNumber: latestVersion.version_number,
+          fileName: `${safeRepoName}-documentation-v${latestVersion.version_number}.docx`,
+          content: docxBuffer,
+          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        })
+      } catch {
+        // non-blocking
+      }
+    })()
+
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -624,6 +683,23 @@ export async function downloadVersionDocDocxHandler(
     })
 
     const safeRepoName = (repo.name || 'repository').replace(/[^a-zA-Z0-9_-]/g, '_')
+
+    // Persist generated Word (.docx) report to Supabase Storage in background
+    void (async () => {
+      try {
+        const { uploadDocumentationArtifact } = await import('../storage/supabaseStorage.service')
+        await uploadDocumentationArtifact({
+          repositoryId,
+          versionNumber: versionRecord.version_number,
+          fileName: `${safeRepoName}-documentation-v${versionRecord.version_number}.docx`,
+          content: docxBuffer,
+          contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        })
+      } catch {
+        // non-blocking
+      }
+    })()
+
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

@@ -6,6 +6,10 @@ import {
   sendHardwareCommand,
   disconnectESP32,
   subscribeHardwareState,
+  notifyPipelineTerminalStatus,
+  isPipelineRunNotified,
+  resetPipelineRunNotification,
+  resetAllPipelineNotifications,
 } from '../utils/hardware'
 
 describe('CDGS ESP32 Hardware Utility', () => {
@@ -48,5 +52,31 @@ describe('CDGS ESP32 Hardware Utility', () => {
   it('handles disconnectESP32 safely when already disconnected', async () => {
     await expect(disconnectESP32()).resolves.toBeUndefined()
     expect(isHardwareConnected()).toBe(false)
+  })
+
+  it('rejects intermediate pipeline statuses and prevents accidental notifications', async () => {
+    resetAllPipelineNotifications()
+    expect(await notifyPipelineTerminalStatus('run-1', 'queued')).toBe(false)
+    expect(await notifyPipelineTerminalStatus('run-1', 'running')).toBe(false)
+    expect(await notifyPipelineTerminalStatus('run-1', 'retrying')).toBe(false)
+    expect(isPipelineRunNotified('run-1')).toBe(false)
+  })
+
+  it('deduplicates terminal notifications per pipeline run ID', async () => {
+    resetAllPipelineNotifications()
+    const runId = 'test-run-123'
+
+    // First terminal call registers runId (returns false because hardware is disconnected in test env)
+    const result1 = await notifyPipelineTerminalStatus(runId, 'success')
+    expect(result1).toBe(false)
+    expect(isPipelineRunNotified(runId)).toBe(true)
+
+    // Second terminal call for same runId is rejected by deduplication
+    const result2 = await notifyPipelineTerminalStatus(runId, 'success')
+    expect(result2).toBe(false)
+
+    // Resetting allows notification tracking again
+    resetPipelineRunNotification(runId)
+    expect(isPipelineRunNotified(runId)).toBe(false)
   })
 })

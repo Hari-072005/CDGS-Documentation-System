@@ -17,6 +17,14 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
+    "@types/cookie-parser": "^1.4.7",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.6",
+    "@types/node": "^22.5.0",
+    "@types/pdfkit": "^0.17.7",
+    "@types/swagger-jsdoc": "^6.0.4",
+    "@types/swagger-ui-express": "^4.1.6",
     "axios": "^1.7.7",
     "bullmq": "^5.81.3",
     "cookie-parser": "^1.4.7",
@@ -31,6 +39,7 @@
     "jsonwebtoken": "^9.0.2",
     "mermaid": "^10.9.3",
     "openai": "^7.5.0",
+    "pdfkit": "^0.21.0",
     "pino": "^9.3.2",
     "pino-http": "^10.2.0",
     "pino-pretty": "^11.2.2",
@@ -42,15 +51,8 @@
     "tree-sitter-javascript": "^0.25.0",
     "tree-sitter-python": "^0.25.0",
     "tree-sitter-typescript": "^0.23.2",
-    "zod": "^3.23.8",
-    "@types/cookie-parser": "^1.4.7",
-    "@types/cors": "^2.8.17",
-    "@types/express": "^4.17.21",
-    "@types/jsonwebtoken": "^9.0.6",
-    "@types/node": "^22.5.0",
-    "@types/swagger-jsdoc": "^6.0.4",
-    "@types/swagger-ui-express": "^4.1.6",
-    "typescript": "^5.5.4"
+    "typescript": "^5.5.4",
+    "zod": "^3.23.8"
   },
   "overrides": {
     "tree-sitter": "$tree-sitter"

@@ -1,7 +1,11 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import toast from 'react-hot-toast'
 import { api, getErrorMessage } from '../lib/api'
-import { isHardwareConnected, sendHardwareCommand } from '../utils/hardware'
+import {
+  isHardwareConnected,
+  sendHardwareCommand,
+  notifyPipelineTerminalStatus,
+} from '../utils/hardware'
 
 export interface PipelineRunItem {
   id: string
@@ -56,26 +60,38 @@ export default function PipelineRunsTable() {
     fetchRuns(true)
   }, [fetchRuns])
 
-  const prevActiveRef = useRef(false)
+  // Track runs that were observed actively running in this browser session.
+  // Prevents historical finished runs from firing repeated hardware notifications.
+  const observedActiveRunIdsRef = useRef<Set<string>>(new Set())
+  const initialLoadDoneRef = useRef(false)
 
   // Poll active runs every 3 seconds if any run is active
   useEffect(() => {
-    const hasActiveRun = runs.some((r) => r.status === 'queued' || r.status === 'running')
-
-    // Detect transition from running -> finished to notify ESP32 hardware
-    if (prevActiveRef.current && !hasActiveRun && runs.length > 0) {
-      if (isHardwareConnected()) {
-        const anyFailed = runs.some((r) => r.status === 'failed')
-        const anySuccess = runs.some((r) => r.status === 'success')
-        if (anyFailed) {
-          sendHardwareCommand('ERROR').catch(() => {})
-        } else if (anySuccess) {
-          sendHardwareCommand('SUCCESS').catch(() => {})
-        }
+    if (!initialLoadDoneRef.current) {
+      if (runs.length > 0) {
+        initialLoadDoneRef.current = true
+        // Only mark currently running/queued runs as active to watch
+        runs.forEach((r) => {
+          if (r.status === 'queued' || r.status === 'running') {
+            observedActiveRunIdsRef.current.add(r.id)
+          }
+        })
       }
+    } else {
+      // For runs currently being tracked, check if any reached terminal state
+      runs.forEach((r) => {
+        if (observedActiveRunIdsRef.current.has(r.id)) {
+          if (r.status === 'success' || r.status === 'failed') {
+            void notifyPipelineTerminalStatus(r.id, r.status)
+            observedActiveRunIdsRef.current.delete(r.id)
+          }
+        } else if (r.status === 'queued' || r.status === 'running') {
+          observedActiveRunIdsRef.current.add(r.id)
+        }
+      })
     }
-    prevActiveRef.current = hasActiveRun
 
+    const hasActiveRun = runs.some((r) => r.status === 'queued' || r.status === 'running')
     if (!hasActiveRun) return
 
     const interval = setInterval(() => {
