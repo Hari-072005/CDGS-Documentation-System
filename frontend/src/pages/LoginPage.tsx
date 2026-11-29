@@ -25,10 +25,19 @@ export default function LoginPage() {
   const isExpired = searchParams.get('expired') === 'true' || Boolean(sessionExpiredReason)
 
   useEffect(() => {
+    const code = searchParams.get('code')
+    const state = searchParams.get('state')
+    if (code && state) {
+      const rawApiUrl = (import.meta as any).env?.VITE_API_URL as string | undefined
+      const base = rawApiUrl ? rawApiUrl.replace(/\/+$/, '') : ''
+      window.location.replace(`${base}/api/v1/auth/github/callback?${searchParams.toString()}`)
+      return
+    }
+
     if (!isLoading && isAuthenticated) {
       navigate('/dashboard', { replace: true })
     }
-  }, [isAuthenticated, isLoading, navigate])
+  }, [isAuthenticated, isLoading, navigate, searchParams])
 
   const handleStandardLogin = async (e: React.FormEvent) => {
     e.preventDefault()
