@@ -103,6 +103,12 @@ repositoriesRouter.get('/:id/docs/latest/pdf', validateRepoIdParam, downloadLate
 repositoriesRouter.get('/:id/docs/latest/docx', validateRepoIdParam, downloadLatestDocDocxHandler)
 
 /**
+ * @route POST /api/v1/repositories/:id/generate-docx
+ * @desc  Generate and download Word (.docx) documentation report snapshot
+ */
+repositoriesRouter.post('/:id/generate-docx', validateRepoIdParam, downloadLatestDocDocxHandler)
+
+/**
  * @route GET /api/v1/repositories/:id/docs/latest
  * @desc  Get latest generated documentation version and artifacts
  */

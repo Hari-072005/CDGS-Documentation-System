@@ -493,7 +493,8 @@ export async function downloadVersionDocPdfHandler(
 
 /**
  * GET /api/v1/repositories/:id/docs/latest/docx
- * Export latest generated documentation snapshot as Microsoft Word (.docx).
+ * POST /api/v1/repositories/:id/generate-docx
+ * Export generated documentation snapshot as a professional Microsoft Word (.docx) report.
  */
 export async function downloadLatestDocDocxHandler(
   req: Request,
@@ -518,25 +519,41 @@ export async function downloadLatestDocDocxHandler(
       return
     }
 
-    // 2. Fetch latest version
-    const { data: latestVersion, error: versionErr } = await supabase
-      .from('documentation_versions')
-      .select('*')
-      .eq('repository_id', repositoryId)
-      .order('version_number', { ascending: false })
-      .limit(1)
-      .maybeSingle()
+    // 2. Fetch target documentation version (latest or specifically requested in POST body)
+    const targetVersionId = req.body?.versionId || req.query?.versionId
+    let versionRecord: any = null
 
-    if (versionErr || !latestVersion) {
-      res.status(404).json({ success: false, error: 'No documentation snapshot found for this repository.' })
-      return
+    if (targetVersionId) {
+      const { data: specificVersion } = await supabase
+        .from('documentation_versions')
+        .select('*')
+        .eq('id', targetVersionId)
+        .eq('repository_id', repositoryId)
+        .maybeSingle()
+      versionRecord = specificVersion
     }
 
-    // 3. Fetch documents
+    if (!versionRecord) {
+      const { data: latestVersion, error: versionErr } = await supabase
+        .from('documentation_versions')
+        .select('*')
+        .eq('repository_id', repositoryId)
+        .order('version_number', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (versionErr || !latestVersion) {
+        res.status(404).json({ success: false, error: 'No documentation snapshot found for this repository.' })
+        return
+      }
+      versionRecord = latestVersion
+    }
+
+    // 3. Fetch documents for this version
     const { data: documents, error: docsErr } = await supabase
       .from('documents')
       .select('*')
-      .eq('version_id', latestVersion.id)
+      .eq('version_id', versionRecord.id)
       .order('doc_type', { ascending: true })
 
     if (docsErr || !documents || documents.length === 0) {
@@ -544,13 +561,13 @@ export async function downloadLatestDocDocxHandler(
       return
     }
 
-    // 4. Generate DOCX
-    const { generateDocumentationDocx } = await import('../docgen/docx.service')
+    // 4. Generate DOCX with complete formatting, diagrams, and metadata
+    const { generateDocumentationDocx } = await import('../docgen/docxGenerationService')
     const docxBuffer = await generateDocumentationDocx({
       repoFullName: repo.full_name || `${repo.owner}/${repo.name}`,
-      commitSha: latestVersion.commit_sha,
-      versionNumber: latestVersion.version_number,
-      publishedAt: latestVersion.published_at || latestVersion.created_at,
+      commitSha: versionRecord.commit_sha,
+      versionNumber: versionRecord.version_number,
+      publishedAt: versionRecord.published_at || versionRecord.created_at,
       documents: (documents ?? []).map(normalizeDocArtifact).map((d) => ({
         title: d.title || d.file_path,
         docType: d.doc_type,
@@ -559,16 +576,20 @@ export async function downloadLatestDocDocxHandler(
       })),
     })
 
+    if (!docxBuffer || docxBuffer.length === 0) {
+      throw new Error('Generated Word (.docx) buffer is empty')
+    }
+
     const safeRepoName = (repo.name || 'repository').replace(/[^a-zA-Z0-9_-]/g, '_')
 
-    // Persist generated Word (.docx) report to Supabase Storage in background (latest)
+    // Persist generated Word (.docx) report to Supabase Storage in background
     void (async () => {
       try {
         const { uploadDocumentationArtifact } = await import('../storage/supabaseStorage.service')
         await uploadDocumentationArtifact({
           repositoryId,
-          versionNumber: latestVersion.version_number,
-          fileName: `${safeRepoName}-documentation-v${latestVersion.version_number}.docx`,
+          versionNumber: versionRecord.version_number,
+          fileName: `${safeRepoName}-documentation-v${versionRecord.version_number}.docx`,
           content: docxBuffer,
           contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         })
@@ -583,12 +604,12 @@ export async function downloadLatestDocDocxHandler(
     )
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename="${safeRepoName}-documentation-v${latestVersion.version_number}.docx"`,
+      `attachment; filename="${safeRepoName}-documentation-v${versionRecord.version_number}.docx"`,
     )
     res.setHeader('Content-Length', docxBuffer.length)
     res.send(docxBuffer)
   } catch (err: unknown) {
-    logger.error({ err }, 'Failed to download latest documentation Word DOCX')
+    logger.error({ err }, 'Failed to download documentation Word DOCX')
     const msg = err instanceof Error ? err.message : 'Word DOCX export failed'
     next(new HttpError(500, 'DOCX_EXPORT_ERROR', `Word (.docx) export failed: ${msg}.`))
   }

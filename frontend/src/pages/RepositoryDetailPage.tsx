@@ -542,14 +542,28 @@ export default function RepositoryDetailPage() {
     setExportingDocx(true)
     const toastId = toast.loading('Generating professional Word (.docx) documentation report with diagrams...')
     try {
-      const endpoint = selectedVersionId
-        ? `/repositories/${id}/docs/versions/${selectedVersionId}/docx`
-        : `/repositories/${id}/docs/latest/docx`
-
-      const response = await api.get(endpoint, {
-        responseType: 'blob',
-        timeout: 120_000,
-      })
+      // 1. Primary: POST /repositories/:id/generate-docx with version payload
+      const endpoint = `/repositories/${id}/generate-docx`
+      let response: any
+      try {
+        response = await api.post(
+          endpoint,
+          { versionId: selectedVersionId },
+          {
+            responseType: 'blob',
+            timeout: 120_000,
+          },
+        )
+      } catch (postErr) {
+        // Fallback: GET /repositories/:id/docs/latest/docx
+        const fallbackEndpoint = selectedVersionId
+          ? `/repositories/${id}/docs/versions/${selectedVersionId}/docx`
+          : `/repositories/${id}/docs/latest/docx`
+        response = await api.get(fallbackEndpoint, {
+          responseType: 'blob',
+          timeout: 120_000,
+        })
+      }
 
       // Inspect if server returned a JSON error payload disguised as a blob
       if (response.data && response.data.type === 'application/json') {
@@ -1271,7 +1285,7 @@ export default function RepositoryDetailPage() {
                   disabled={exportingDocx}
                   onClick={() => { void handleExportDocx() }}
                   className="btn-secondary text-xs !py-1.5 !px-3"
-                  title="Export complete documentation snapshot with diagrams as professional Word (.docx)"
+                  title="Download complete documentation snapshot with diagrams as professional Microsoft Word (.docx)"
                 >
                   <svg
                     width="13"
@@ -1289,7 +1303,7 @@ export default function RepositoryDetailPage() {
                     <polyline points="14 2 14 8 20 8" />
                     <line x1="16" y1="13" x2="8" y2="13" />
                   </svg>
-                  {exportingDocx ? 'Exporting Word…' : 'Export Word (.docx)'}
+                  {exportingDocx ? 'Generating Word (.DOCX)…' : 'Download Word Document (.DOCX)'}
                 </button>
 
                 <button
