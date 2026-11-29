@@ -1,6 +1,7 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import toast from 'react-hot-toast'
 import { api, getErrorMessage } from '../lib/api'
+import { isHardwareConnected, sendHardwareCommand } from '../utils/hardware'
 
 export interface PipelineRunItem {
   id: string
@@ -55,9 +56,26 @@ export default function PipelineRunsTable() {
     fetchRuns(true)
   }, [fetchRuns])
 
+  const prevActiveRef = useRef(false)
+
   // Poll active runs every 3 seconds if any run is active
   useEffect(() => {
     const hasActiveRun = runs.some((r) => r.status === 'queued' || r.status === 'running')
+
+    // Detect transition from running -> finished to notify ESP32 hardware
+    if (prevActiveRef.current && !hasActiveRun && runs.length > 0) {
+      if (isHardwareConnected()) {
+        const anyFailed = runs.some((r) => r.status === 'failed')
+        const anySuccess = runs.some((r) => r.status === 'success')
+        if (anyFailed) {
+          sendHardwareCommand('ERROR').catch(() => {})
+        } else if (anySuccess) {
+          sendHardwareCommand('SUCCESS').catch(() => {})
+        }
+      }
+    }
+    prevActiveRef.current = hasActiveRun
+
     if (!hasActiveRun) return
 
     const interval = setInterval(() => {
@@ -69,11 +87,26 @@ export default function PipelineRunsTable() {
 
   async function handleTriggerAllPipelines() {
     setTriggeringAll(true)
+    if (isHardwareConnected()) {
+      try {
+        await sendHardwareCommand('IDLE')
+      } catch (hwErr) {
+        console.warn('[CDGS Hardware] Failed to send IDLE:', hwErr)
+      }
+    }
+
     try {
       const res = await api.post<{ success: boolean; message: string }>('/repositories/trigger-all')
       toast.success(res.data.message || 'Triggered pipeline runs for all repositories!')
       fetchRuns(true)
     } catch (err: unknown) {
+      if (isHardwareConnected()) {
+        try {
+          await sendHardwareCommand('ERROR')
+        } catch (hwErr) {
+          console.warn('[CDGS Hardware] Failed to send ERROR:', hwErr)
+        }
+      }
       toast.error(getErrorMessage(err, 'Failed to trigger pipelines.'))
     } finally {
       setTriggeringAll(false)

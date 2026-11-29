@@ -3,6 +3,13 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { api, getErrorMessage } from '../lib/api'
 import type { Repository } from '../components/RepositoryCard'
+import {
+  isHardwareConnected,
+  sendHardwareCommand,
+  connectESP32,
+  subscribeHardwareState,
+  type HardwareState,
+} from '../utils/hardware'
 
 // Lazy load heavy modals and diagram engines
 const FileViewerModal = lazy(() => import('../components/FileViewerModal'))
@@ -150,6 +157,21 @@ export default function RepositoryDetailPage() {
   const [pipelineRuns, setPipelineRuns] = useState<PipelineRunItem[]>([])
   const [loadingPipeline, setLoadingPipeline] = useState(false)
   const [backfillingAll, setBackfillingAll] = useState(false)
+
+  // ESP32 Hardware Integration State
+  const [hwState, setHwState] = useState<HardwareState>({
+    status: 'DISCONNECTED',
+    greenLed: false,
+    redLed: false,
+    buzzer: false,
+    lastResponse: 'Waiting for device...',
+    lastError: null,
+  })
+
+  useEffect(() => {
+    const unsub = subscribeHardwareState((st) => setHwState(st))
+    return () => unsub()
+  }, [])
 
   // Diagram Selection & Pipeline Options Modal
   const [diagramModalOpen, setDiagramModalOpen] = useState(false)
@@ -340,6 +362,55 @@ export default function RepositoryDetailPage() {
     }
   }
 
+  /**
+   * Polls an active pipeline run until final completion or failure,
+   * dispatching appropriate hardware signals (SUCCESS / ERROR) to ESP32.
+   */
+  async function pollPipelineRunCompletion(runId: string) {
+    let attempts = 0
+    const maxAttempts = 35 // Poll every 2s up to ~70 seconds
+    const interval = setInterval(async () => {
+      attempts++
+      try {
+        const res = await api.get<{
+          success: boolean
+          data: { run?: { id: string; status: 'queued' | 'running' | 'success' | 'failed' | 'retrying' } }
+        }>(`/pipeline-runs/${runId}`)
+
+        const run = res.data.data?.run
+        if (!run) return
+
+        if (run.status === 'success') {
+          clearInterval(interval)
+          loadTabData('docs', true)
+          if (isHardwareConnected()) {
+            try {
+              await sendHardwareCommand('SUCCESS')
+            } catch (hwErr) {
+              console.warn('[CDGS Hardware] Failed to send SUCCESS signal:', hwErr)
+            }
+          }
+        } else if (run.status === 'failed') {
+          clearInterval(interval)
+          if (isHardwareConnected()) {
+            try {
+              await sendHardwareCommand('ERROR')
+            } catch (hwErr) {
+              console.warn('[CDGS Hardware] Failed to send ERROR signal:', hwErr)
+            }
+          }
+        } else if (attempts >= maxAttempts) {
+          clearInterval(interval)
+          loadTabData('docs', true)
+        }
+      } catch {
+        if (attempts >= maxAttempts) {
+          clearInterval(interval)
+        }
+      }
+    }, 2000)
+  }
+
   async function handleTriggerPipeline(
     commitSha?: string,
     diagramOptions?: {
@@ -349,17 +420,50 @@ export default function RepositoryDetailPage() {
   ) {
     if (!id) return
     setActiveTriggerSha(commitSha || 'header')
+
+    // 1. Hardware Integration: Send IDLE signal when documentation generation begins
+    if (isHardwareConnected()) {
+      try {
+        await sendHardwareCommand('IDLE')
+      } catch (hwErr) {
+        console.warn('[CDGS Hardware] Failed to send IDLE signal:', hwErr)
+      }
+    }
+
     try {
-      const res = await api.post<{ success: boolean; message: string }>(`/repositories/${id}/trigger-pipeline`, {
+      const res = await api.post<{
+        success: boolean
+        message: string
+        data?: { pipelineRun?: { id: string } }
+      }>(`/repositories/${id}/trigger-pipeline`, {
         commitSha,
         diagramOptions,
       })
       toast.success(res.data.message || 'Pipeline run triggered successfully!')
       setActiveTab('docs')
-      setTimeout(() => {
-        loadTabData('docs', true)
-      }, 2500)
+
+      const runId = res.data.data?.pipelineRun?.id
+      if (runId) {
+        // Track asynchronous completion and signal hardware accordingly
+        void pollPipelineRunCompletion(runId)
+      } else {
+        // Fallback: poll docs after fixed interval
+        setTimeout(() => {
+          loadTabData('docs', true)
+          if (isHardwareConnected()) {
+            sendHardwareCommand('SUCCESS').catch(() => {})
+          }
+        }, 3000)
+      }
     } catch (err: unknown) {
+      // 2. Hardware Integration: Send ERROR signal if generation fails
+      if (isHardwareConnected()) {
+        try {
+          await sendHardwareCommand('ERROR')
+        } catch (hwErr) {
+          console.warn('[CDGS Hardware] Failed to send ERROR signal:', hwErr)
+        }
+      }
       toast.error(getErrorMessage(err, 'Failed to trigger pipeline run.'))
     } finally {
       setActiveTriggerSha(null)
@@ -604,6 +708,39 @@ export default function RepositoryDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {/* ESP32 Hardware Status / Quick Connect */}
+          {hwState.status === 'CONNECTED' ? (
+            <span
+              className="badge-emerald py-1.5 px-3 text-xs flex items-center gap-1.5 border border-emerald-500/30"
+              title="ESP32 hardware connected on Web Serial (GPIO 2, 4, 22 active)"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="font-mono font-medium">ESP32 Ready</span>
+              {hwState.greenLed && <span className="text-[10px] text-emerald-300 font-bold ml-0.5">● LED 2</span>}
+              {hwState.redLed && <span className="text-[10px] text-rose-300 font-bold ml-0.5">● LED 4</span>}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                void connectESP32().catch((err: unknown) => {
+                  const error = err as Error
+                  if (error.name !== 'NotFoundError') toast.error(error.message || 'Failed to connect ESP32.')
+                })
+              }}
+              className="btn-secondary text-xs !py-1.5 !px-3 text-slate-300 hover:text-white"
+              title="Connect ESP32 hardware via Web Serial"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <rect x="9" y="9" width="6" height="6" />
+                <line x1="9" y1="1" x2="9" y2="4" />
+                <line x1="15" y1="1" x2="15" y2="4" />
+              </svg>
+              <span>Connect ESP32</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={isRunningAny}

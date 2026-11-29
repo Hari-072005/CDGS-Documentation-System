@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import { useAuthStore } from '../store/authStore'
 import type { Repository } from '../components/RepositoryCard'
 import PipelineRunsTable from '../components/PipelineRunsTable'
+import HardwareIntegrationPanel from '../components/HardwareIntegrationPanel'
 
 interface StatsData {
   connectedRepos: number
@@ -170,6 +171,9 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* Hardware Integration Section – ESP32 Microcontroller */}
+      <HardwareIntegrationPanel />
 
       {/* Pipeline Runs Table Dashboard */}
       <PipelineRunsTable />
